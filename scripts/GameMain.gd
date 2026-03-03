@@ -6,11 +6,28 @@ extends Node
 @onready var world: Node3D = $World
 @onready var player: CharacterBody3D = $Player
 
+## 热重载信号
+signal hot_reload_triggered
+
 func _ready():
 	# 初始化游戏管理器
 	_game_manager_initialize()
 	# 设置玩家位置
 	_set_player_spawn_position()
+
+func _input(event):
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_F1:
+			_hot_reload()
+
+func _hot_reload():
+	print("=== 热重载开始 ===")
+	# 重新加载当前场景
+	var result = get_tree().reload_current_scene()
+	if result == OK:
+		print("=== 热重载成功 ===")
+	else:
+		print("=== 热重载失败 ===")
 
 func _game_manager_initialize():
 	# 配置参数
