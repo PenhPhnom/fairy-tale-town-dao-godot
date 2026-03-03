@@ -11,26 +11,26 @@
 
 ## 软件架构
 ### 项目结构
-童话镇 DAO/
-├── .git/ # Git 版本控制目录
-├── .godot/ # Godot 引擎缓存目录
-├── .gitattributes # Git 属性配置
-├── .gitignore # Git 忽略文件配置
-├── scripts/ # 核心逻辑脚本目录
-│ ├── block/
-│ │ └── BlockType.gd # 方块类型定义、材质映射、邻域检测逻辑
-│ └── world/
-│ ├── Chunk.gd # 区块生成、网格合并、懒加载管理
-│ └── NoiseGenerator.gd # 地形噪声生成（用于自然地形）
-├── GameMain.gd # 游戏主入口（初始化全局状态）
-├── GameManager.gd # 全局管理器（区块加载 / 卸载、世界状态同步）
-├── PlayerController.gd # 玩家控制（移动、视角、方块交互）
-├── cube_cylinder.tscn # 测试场景（可选，用于调试）
-├── icon.svg # 项目图标
-├── main.tscn # 主场景（世界根节点、相机、光照）
-├── project.godot # Godot 项目配置文件
-├── LICENSE # 开源协议
-└── README.md # 项目说明文档（中英双语）
+Fairy-Town-DAO/
+├── .git/                 # Git version control directory
+├── .godot/               # Godot engine cache directory
+├── .gitattributes        # Git attributes configuration
+├── .gitignore            # Git ignore file configuration
+├── scripts/              # Core logic scripts
+│   ├── block/
+│   │   └── BlockType.gd  # Block type definitions, material mapping, neighbor detection
+│   └── world/
+│       ├── Chunk.gd      # Chunk generation, mesh merging, lazy loading management
+│       └── NoiseGenerator.gd # Terrain noise generation (for natural terrain)
+├── GameMain.gd           # Main game entry (initializes global state)
+├── GameManager.gd        # Global manager (chunk loading/unloading, world state sync)
+├── PlayerController.gd   # Player control (movement, camera, block interaction)
+├── cube_cylinder.tscn    # Test scene (optional, for debugging)
+├── icon.svg              # Project icon
+├── main.tscn             # Main scene (world root, camera, lighting)
+├── project.godot         # Godot project configuration
+├── LICENSE               # Open-source license
+└── README.md             # Project documentation (Chinese & English)
 
 ### 核心设计原则
 1.  **区块懒加载**：仅加载玩家周围区块，降低启动/运行性能消耗；
