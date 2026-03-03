@@ -15,7 +15,7 @@ var camera: Camera3D
 var player_mesh: MeshInstance3D
 var shadow_mesh: MeshInstance3D  # 专门用于投射影子
 var game_manager: GameManager
-var is_first_person: bool = false
+var is_first_person: bool = true  # 默认第一人称
 
 # 背包系统
 var inventory: Inventory

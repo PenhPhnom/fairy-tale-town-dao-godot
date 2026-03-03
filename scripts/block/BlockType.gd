@@ -7,52 +7,39 @@ const AIR: int = 0
 const DIRT: int = 1
 const STONE: int = 2
 const SAND: int = 3
+const GRASS: int = 4
+const GRAVEL: int = 5
+const BEDROCK: int = 6
 
-## 方块名称
-const NAMES = {
-	AIR: "Air",
-	DIRT: "Dirt", 
-	STONE: "Stone",
-	SAND: "Sand"
-}
+## 方块实例缓存（静态）
+static var _registry: BlockRegistry = null
 
-## 方块属性数据
-class BlockData:
-	var id: int
-	var name: String
-	var has_collision: bool
-	var can_break_without_tool: bool
-	var break_time: float  # 秒
-	var affected_by_gravity: bool
-	var color: Color
-	
-	func _init(
-		p_id: int,
-		p_name: String,
-		p_has_collision: bool = true,
-		p_can_break: bool = true,
-		p_break_time: float = 1.0,
-		p_gravity: bool = false,
-		p_color: Color = Color.WHITE
-	):
-		id = p_id
-		name = p_name
-		has_collision = p_has_collision
-		can_break_without_tool = p_can_break
-		break_time = p_break_time
-		affected_by_gravity = p_gravity
-		color = p_color
+## 获取注册表（确保初始化）
+static func _get_registry() -> BlockRegistry:
+	if not _registry:
+		_registry = BlockRegistry.new()
+	return _registry
 
-## 获取所有方块数据
-static func get_all_block_data() -> Dictionary:
-	return {
-		AIR: BlockData.new(AIR, "Air", false, true, 0, false, Color(0, 0, 0, 0)),
-		DIRT: BlockData.new(DIRT, "Dirt", true, true, 0.5, false, Color(0.55, 0.27, 0.07)),
-		STONE: BlockData.new(STONE, "Stone", true, false, 10.0, false, Color(0.5, 0.5, 0.5)),
-		SAND: BlockData.new(SAND, "Sand", true, true, 0.3, true, Color(0.76, 0.7, 0.5))
-	}
+## 获取方块实例
+static func get_block(block_id: int) -> Block:
+	return _get_registry().get_block(block_id)
 
-## 根据ID获取方块数据
-static func get_block_data(block_id: int) -> BlockData:
-	var data = get_all_block_data()
-	return data.get(block_id, data[AIR])
+## 检查方块是否有碰撞
+static func has_collision(block_id: int) -> bool:
+	return _get_registry().has_collision(block_id)
+
+## 检查方块是否受重力影响
+static func is_gravity_affected(block_id: int) -> bool:
+	return _get_registry().is_gravity_affected(block_id)
+
+## 检查方块是否可以破坏
+static func can_break(block_id: int) -> bool:
+	return _get_registry().can_break(block_id)
+
+## 获取方块颜色
+static func get_color(block_id: int) -> Color:
+	return _get_registry().get_color(block_id)
+
+## 检查方块是否暴露
+static func is_exposed(block_id: int, x: int, y: int, z: int, chunk) -> bool:
+	return _get_registry().is_exposed(block_id, x, y, z, chunk)

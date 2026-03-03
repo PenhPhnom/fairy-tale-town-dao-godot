@@ -140,8 +140,7 @@ func _build_mesh_data():
 	var face_count = 0
 	for pos in exposed_blocks_cache:
 		var block_id = blocks.get(Vector3i(pos.x, pos.y, pos.z), BlockType.AIR)
-		var block_data = BlockType.get_block_data(block_id)
-		var color = block_data.color
+		var color = BlockType.get_color(block_id)
 		
 		if not has_block(pos.x + 1, pos.y, pos.z):
 			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x + 1, pos.y, pos.z), Vector3.RIGHT, color, face_count)
@@ -209,7 +208,6 @@ func _apply_mesh_data():
 	cached_normals.clear()
 	cached_colors.clear()
 	cached_indices.clear()
-	exposed_blocks_cache.clear()
 
 ## 内部地形数据生成
 func _generate_terrain_data():
@@ -244,7 +242,8 @@ func set_block(x: int, y: int, z: int, block_id: int):
 	
 	needs_rebuild = true
 	
-	if block_id == BlockType.SAND:
+	# 如果是重力方块（沙子或砂砾），添加到更新列表
+	if BlockType.is_gravity_affected(block_id):
 		if not key in sand_blocks_to_update:
 			sand_blocks_to_update.append(key)
 
@@ -263,6 +262,9 @@ func remove_block(x: int, y: int, z: int):
 
 ## 检查方块是否存在
 func has_block(x: int, y: int, z: int) -> bool:
+	# 边界检查：超出范围的坐标视为空气
+	if x < 0 or x >= SIZE_X or y < 0 or y >= SIZE_Y or z < 0 or z >= SIZE_Z:
+		return false
 	return blocks.has(Vector3i(x, y, z))
 
 ## 构建区块网格
@@ -274,8 +276,8 @@ func _build_mesh():
 
 	array_mesh.clear_surfaces()
 
-	# 收集所有暴露的方块
-	var exposed_blocks: Array[Vector3i] = []
+	# 收集所有暴露的方块，并更新缓存供碰撞使用
+	exposed_blocks_cache.clear()
 	for key in blocks.keys():
 		var block_id = blocks[key]
 		if block_id == BlockType.AIR:
@@ -283,10 +285,10 @@ func _build_mesh():
 		
 		var pos = Vector3i(key.x, key.y, key.z)
 		if _is_block_exposed(pos.x, pos.y, pos.z):
-			exposed_blocks.append(pos)
+			exposed_blocks_cache.append(pos)
 	
 	# 如果没有暴露的方块，隐藏mesh
-	if exposed_blocks.size() == 0:
+	if exposed_blocks_cache.size() == 0:
 		for mi in mesh_instances:
 			mi.visible = false
 		return
@@ -302,10 +304,9 @@ func _build_mesh():
 	var face_count = 0
 	
 	# 构建mesh
-	for pos in exposed_blocks:
+	for pos in exposed_blocks_cache:
 		var block_id = blocks.get(Vector3i(pos.x, pos.y, pos.z), BlockType.AIR)
-		var block_data = BlockType.get_block_data(block_id)
-		var color = block_data.color
+		var color = BlockType.get_color(block_id)
 		
 		# 添加暴露的面
 		if not has_block(pos.x + 1, pos.y, pos.z):
@@ -371,7 +372,7 @@ func update_visibility(player_world_pos: Vector3):
 	for mi in mesh_instances:
 		mi.visible = should_be_visible
 
-## 构建碰撞体 - 只为顶层创建（高效）
+## 构建碰撞体 - 只给玩家周围8格内的暴露方块创建碰撞
 func _build_collision():
 	if not _collision_node:
 		return
@@ -386,26 +387,37 @@ func _build_collision():
 		collision_built = false
 		return
 	
-	# 只为顶层方块创建碰撞
+	# 获取玩家位置
+	var player_pos = Vector3.ZERO
+	if GameManager.instance and GameManager.instance.player_node:
+		player_pos = GameManager.instance.player_node.global_position
+	
+	# 计算玩家在区块内的局部位置
+	var local_player_pos = player_pos - position
+	
+	# 只给玩家周围8格内的暴露方块创建碰撞
+	var collision_radius = 8.0
+	
 	var collision_count = 0
-	for key in blocks.keys():
-		var block_id = blocks[key]
+	for pos in exposed_blocks_cache:
+		var block_id = blocks.get(Vector3i(pos.x, pos.y, pos.z), BlockType.AIR)
 		if block_id == BlockType.AIR:
 			continue
 		
-		var x = key.x
-		var y = key.y
-		var z = key.z
+		var block_center = Vector3(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5)
+		var dist_to_player = block_center.distance_to(local_player_pos)
 		
-		# 只为顶层方块创建碰撞
-		if not has_block(x, y + 1, z):
-			var col = CollisionShape3D.new()
-			var box = BoxShape3D.new()
-			box.size = Vector3(1, 1, 1)
-			col.shape = box
-			col.position = Vector3(x + 0.5, y + 0.5, z + 0.5)
-			_collision_node.add_child(col)
-			collision_count += 1
+		# 只有8格内的暴露方块才有碰撞
+		if dist_to_player > collision_radius:
+			continue
+		
+		var col = CollisionShape3D.new()
+		var box = BoxShape3D.new()
+		box.size = Vector3(1, 1, 1)
+		col.shape = box
+		col.position = block_center
+		_collision_node.add_child(col)
+		collision_count += 1
 	
 	collision_built = collision_count > 0
 

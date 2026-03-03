@@ -76,17 +76,25 @@ func get_block_type(x: int, y: int, z: int, surface_height: int) -> int:
 	
 	# y <= surface_height 表示从地面到表面都生成方块
 	if y <= surface_height:
-		# 地表层 - 泥土
-		if y >= surface_height - 3:
+		# 基岩层 - 只有最底层(y=0)生成基岩
+		if y == 0:
+			block_type = BlockType.BEDROCK
+		# 表面层 - 草方块（只有最顶层）
+		elif y == surface_height:
+			block_type = BlockType.GRASS
+		# 地表层 - 泥土（表面下3层）
+		elif y >= surface_height - 3:
 			block_type = BlockType.DIRT
 		# 深层 - 石头
 		else:
 			block_type = BlockType.STONE
-			
-		# 使用3D噪声在地下生成沙子变化
-		if y < surface_height - 5:
-			var sand_noise = get_noise_3d(float(x) * 0.1, float(y) * 0.1, float(z) * 0.1)
-			if sand_noise > 0.4:
+		
+		# 使用3D噪声在地下生成沙子和砂砾变化
+		if y < surface_height - 5 and y > 1:
+			var ore_noise = get_noise_3d(float(x) * 0.1, float(y) * 0.1, float(z) * 0.1)
+			if ore_noise > 0.5:
 				block_type = BlockType.SAND
+			elif ore_noise > 0.3:
+				block_type = BlockType.GRAVEL
 			
 	return block_type

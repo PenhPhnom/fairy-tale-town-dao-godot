@@ -307,16 +307,13 @@ func set_block_at_position(world_pos: Vector3i, block_id: int):
 func remove_block_at_position(world_pos: Vector3i):
 	set_block_at_position(world_pos, BlockType.AIR)
 
-## 获取方块数据
-func get_block_data(block_id: int) -> BlockType.BlockData:
-	return BlockType.get_block_data(block_id)
-
 ## 检查方块是否有碰撞
 func has_collision(block_id: int) -> bool:
-	return BlockType.get_block_data(block_id).has_collision
+	return BlockType.has_collision(block_id)
 
 ## 定期检查区块加载（每帧调用）
 var _frame_counter: int = 0
+var _last_collision_update_pos: Vector3 = Vector3.ZERO
 
 func _process(_delta: float):
 	_frame_counter += 1
@@ -324,41 +321,87 @@ func _process(_delta: float):
 	# 每45帧检查一次区块加载
 	if _frame_counter % 45 == 0:
 		load_chunks_around_player()
+	
+	# 每10帧处理重力方块
+	if _frame_counter % 10 == 0:
+		_process_gravity_physics()
+	
+	# 玩家移动超过4格时更新碰撞
+	if player_node:
+		var player_pos = player_node.global_position
+		if _last_collision_update_pos.distance_to(player_pos) > 4.0:
+			_last_collision_update_pos = player_pos
+			_update_collision_around_player()
 
-## 处理沙子物理更新
-func _process_sand_physics(delta: float):
+## 更新玩家周围的碰撞
+func _update_collision_around_player():
+	if not player_node:
+		return
+	
+	var player_pos = player_node.global_position
+	var player_chunk_x = int(floor(player_pos.x / block_size / CHUNK_SIZE_X))
+	var player_chunk_z = int(floor(player_pos.z / block_size / CHUNK_SIZE_Z))
+	
+	# 更新玩家所在区块及相邻区块的碰撞
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var key = Chunk.get_chunk_key(player_chunk_x + dx, player_chunk_z + dz)
+			if chunks.has(key):
+				chunks[key]._build_collision()
+
+## 处理重力方块物理更新
+func _process_gravity_physics():
+	# 收集所有需要检查的重力方块
+	var blocks_to_check: Array = []
+	
 	for key in chunks.keys():
 		var chunk = chunks[key]
+		for local_pos in chunk.sand_blocks_to_update:
+			blocks_to_check.append({
+				"chunk": chunk,
+				"local_pos": local_pos
+			})
 		chunk.sand_blocks_to_update.clear()
-		
-		for local_pos in chunk.sand_blocks_to_update.duplicate():
-			_update_sand_block(chunk, local_pos)
+	
+	# 处理每个重力方块
+	for block_info in blocks_to_check:
+		_fall_gravity_block(block_info.chunk, block_info.local_pos)
 
-## 更新单个沙子方块
-func _update_sand_block(chunk: Chunk, local_pos: Vector3i):
+## 处理单个重力方块下落
+func _fall_gravity_block(chunk: Chunk, local_pos: Vector3i):
+	# 获取当前方块类型
+	var block_id = chunk.get_block(local_pos.x, local_pos.y, local_pos.z)
+	
+	# 检查是否是重力方块
+	if not BlockType.is_gravity_affected(block_id):
+		return
+	
 	var world_pos = chunk.local_to_world(local_pos.x, local_pos.y, local_pos.z)
 	var below_pos = Vector3i(world_pos.x, world_pos.y - 1, world_pos.z)
 	
 	var below_result = get_block_at_position(below_pos)
 	var below_block_id = below_result.get("block_id", BlockType.AIR)
 	
-	# 如果下方是空气，沙子下落
+	# 如果下方是空气，方块下落
 	if below_block_id == BlockType.AIR:
-		# 移除当前位置的沙子
-		chunk.remove_block(local_pos.x, local_pos.y, local_pos.z)
+		# 移除当前位置的方块
+		chunk.set_block(local_pos.x, local_pos.y, local_pos.z, BlockType.AIR)
+		chunk._build_mesh()
+		chunk._build_collision()
 		
-		# 在下方位置放置沙子
+		# 在下方位置放置方块
 		if below_result.chunk:
 			below_result.chunk.set_block(
 				below_result.local_pos.x,
 				below_result.local_pos.y,
 				below_result.local_pos.z,
-				BlockType.SAND
+				block_id
 			)
 			below_result.chunk._build_mesh()
-		
-		# 重建当前区块mesh
-		chunk._build_mesh()
+			below_result.chunk._build_collision()
+			
+			# 继续检查是否需要继续下落
+			below_result.chunk.sand_blocks_to_update.append(below_result.local_pos)
 
 ## 破坏方块（返回是否成功）
 ## @param world_pos: 世界坐标
@@ -369,20 +412,21 @@ func break_block(world_pos: Vector3i, has_tool: bool = false) -> bool:
 	
 	if block_id == BlockType.AIR:
 		return false
+	
+	# 检查是否可以破坏（使用面向对象方式）
+	if not BlockType.can_break(block_id):
+		return false  # 无法破坏
 		
-	var block_data = BlockType.get_block_data(block_id)
-	
-	# 检查是否可以破坏
-	if not block_data.can_break_without_tool and not has_tool:
-		return false  # 需要工具
-	
 	# 移除方块
 	remove_block_at_position(world_pos)
 	
-	# 如果是沙子，添加物理更新
-	if block_id == BlockType.SAND:
-		# 沙子会在重力作用下自然下落
-		pass
+	# 检查上方是否有重力方块需要下落
+	var above_pos = Vector3i(world_pos.x, world_pos.y + 1, world_pos.z)
+	var above_result = get_block_at_position(above_pos)
+	var above_block_id = above_result.get("block_id", BlockType.AIR)
+	
+	if BlockType.is_gravity_affected(above_block_id) and above_result.chunk:
+		above_result.chunk.sand_blocks_to_update.append(above_result.local_pos)
 		
 	return true
 
