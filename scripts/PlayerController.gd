@@ -1,0 +1,290 @@
+## 玩家控制器 - 圆柱体
+class_name PlayerController
+extends CharacterBody3D
+
+var move_speed: float = 5.0
+var jump_velocity: float = 6.0
+var gravity: float = 20.0
+var player_height: float = 1.8
+var player_radius: float = 0.4
+var camera_distance: float = 2.5
+var camera_yaw: float = 0.0
+var camera_pitch: float = -0.2
+
+var camera: Camera3D
+var player_mesh: MeshInstance3D
+var shadow_mesh: MeshInstance3D  # 专门用于投射影子
+var game_manager: GameManager
+var is_first_person: bool = false
+
+# 第一人称UI
+var crosshair: Control
+var left_hand: MeshInstance3D
+var right_hand: MeshInstance3D
+
+# 攻击动画
+var left_hand_default_pos: Vector3 = Vector3(-0.35, -0.25, -0.4)
+var left_hand_default_rot: Vector3 = Vector3(0.3, 0.2, 0)  # 手掌朝上
+var right_hand_default_pos: Vector3 = Vector3(0.35, -0.25, -0.4)
+var right_hand_default_rot: Vector3 = Vector3(0.3, -0.2, 0)  # 手掌朝上
+
+var left_hand_attacking: bool = false
+var right_hand_attacking: bool = false
+var left_attack_time: float = 0.0
+var right_attack_time: float = 0.0
+var attack_duration: float = 0.3  # 攻击动画时长
+
+func _ready():
+	print("=== PLAYER CONTROLLER STARTING ===")
+	_setup_collision()
+	_setup_mesh()
+	_setup_camera()
+	
+	game_manager = GameManager.instance
+	if game_manager:
+		game_manager.set_player(self)
+	
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _setup_collision():
+	var col = CollisionShape3D.new()
+	var shape = CapsuleShape3D.new()
+	shape.radius = player_radius
+	shape.height = player_height
+	col.shape = shape
+	col.position.y = player_height / 2
+	add_child(col)
+
+func _setup_mesh():
+	# 主玩家mesh（第三人称可见）
+	player_mesh = MeshInstance3D.new()
+	var mesh = CylinderMesh.new()
+	mesh.top_radius = player_radius
+	mesh.bottom_radius = player_radius
+	mesh.height = player_height
+	player_mesh.mesh = mesh
+	
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = Color(0.9, 0.1, 0.1)
+	player_mesh.material_override = mat
+	player_mesh.position.y = player_height / 2
+	add_child(player_mesh)
+	
+	# 影子专用mesh（第一人称时使用，只投射影子不可见）
+	shadow_mesh = MeshInstance3D.new()
+	var shadow_cylinder = CylinderMesh.new()
+	shadow_cylinder.top_radius = player_radius
+	shadow_cylinder.bottom_radius = player_radius
+	shadow_cylinder.height = player_height
+	shadow_mesh.mesh = shadow_cylinder
+	shadow_mesh.position.y = player_height / 2
+	shadow_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	shadow_mesh.visible = false
+	add_child(shadow_mesh)
+
+func _setup_camera():
+	print("Creating camera...")
+	camera = Camera3D.new()
+	camera.current = true
+	camera.near = 0.01
+	camera.far = 500
+	add_child(camera)
+	
+	# 创建准星UI
+	_setup_crosshair()
+	# 创建手
+	_setup_hands()
+	print("Camera created at: ", camera.global_position)
+
+func _setup_crosshair():
+	var canvas = CanvasLayer.new()
+	canvas.layer = 10
+	add_child(canvas)
+	
+	crosshair = Control.new()
+	crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
+	canvas.add_child(crosshair)
+	
+	# 使用简单的Label作为准星（更稳定）
+	var crosshair_label = Label.new()
+	crosshair_label.text = "+"
+	crosshair_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	crosshair_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	crosshair_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	crosshair_label.add_theme_font_size_override("font_size", 24)
+	crosshair_label.add_theme_color_override("font_color", Color.WHITE)
+	crosshair.add_child(crosshair_label)
+	
+	crosshair.visible = false
+
+func _setup_hands():
+	# 左手
+	left_hand = MeshInstance3D.new()
+	var left_box = BoxMesh.new()
+	left_box.size = Vector3(0.15, 0.25, 0.5)
+	left_hand.mesh = left_box
+	var left_mat = StandardMaterial3D.new()
+	left_mat.albedo_color = Color(0.95, 0.75, 0.65)
+	left_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED  # 无光照模式，完全不受阴影影响
+	left_hand.material_override = left_mat
+	left_hand.position = Vector3(-0.35, -0.25, -0.4)
+	left_hand.rotation = Vector3(0.3, 0.2, 0)  # 手掌朝上
+	left_hand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	camera.add_child(left_hand)
+	
+	# 右手
+	right_hand = MeshInstance3D.new()
+	var right_box = BoxMesh.new()
+	right_box.size = Vector3(0.15, 0.25, 0.5)
+	right_hand.mesh = right_box
+	var right_mat = StandardMaterial3D.new()
+	right_mat.albedo_color = Color(0.95, 0.75, 0.65)
+	right_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED  # 无光照模式，完全不受阴影影响
+	right_hand.material_override = right_mat
+	right_hand.position = Vector3(0.35, -0.25, -0.4)
+	right_hand.rotation = Vector3(0.3, -0.2, 0)  # 手掌朝上
+	right_hand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	camera.add_child(right_hand)
+	
+	left_hand.visible = false
+	right_hand.visible = false
+
+func _input(event):
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		camera_yaw -= event.relative.x * 0.003
+		camera_pitch -= event.relative.y * 0.003
+		camera_pitch = clamp(camera_pitch, -1.5, 1.5)
+	
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_V:
+			is_first_person = not is_first_person
+			print("View mode changed to: ", "First" if is_first_person else "Third")
+		if event.keycode == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	
+	if event is InputEventMouseButton and event.pressed:
+		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif is_first_person:
+			# 第一人称模式下攻击
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				right_hand_attacking = true  # 左键右手攻击
+			elif event.button_index == MOUSE_BUTTON_RIGHT:
+				left_hand_attacking = true  # 右键左手攻击
+
+func _physics_process(delta):
+	_update_camera()
+	_update_attack_animation(delta)
+	
+	var input_dir = Vector3.ZERO
+	if Input.is_key_pressed(KEY_W): input_dir.z -= 1
+	if Input.is_key_pressed(KEY_S): input_dir.z += 1
+	if Input.is_key_pressed(KEY_A): input_dir.x -= 1
+	if Input.is_key_pressed(KEY_D): input_dir.x += 1
+	
+	if input_dir.length() > 0:
+		input_dir = input_dir.rotated(Vector3.UP, camera_yaw)
+		input_dir = input_dir.normalized() * move_speed
+	
+	velocity.x = input_dir.x
+	velocity.z = input_dir.z
+	
+	if is_on_floor():
+		if Input.is_key_pressed(KEY_SPACE):
+			velocity.y = jump_velocity
+	else:
+		velocity.y -= gravity * delta
+	
+	move_and_slide()
+
+func _update_camera():
+	rotation.y = camera_yaw
+	
+	var target_pos: Vector3
+	
+	if is_first_person:
+		# 第一人称
+		target_pos = Vector3(0, player_height - 0.2, 0)
+		camera.rotation = Vector3(camera_pitch, 0, 0)
+		camera.global_position = global_position + target_pos
+		
+		# 隐藏玩家mesh，显示影子专用mesh
+		if player_mesh:
+			player_mesh.visible = false
+		if shadow_mesh:
+			shadow_mesh.visible = true
+		
+		# 显示准星和手
+		if crosshair:
+			crosshair.visible = true
+		if left_hand:
+			left_hand.visible = true
+		if right_hand:
+			right_hand.visible = true
+	else:
+		# 第三人称
+		target_pos = Vector3(0, 1.6, camera_distance)
+		target_pos = target_pos.rotated(Vector3.UP, camera_yaw)
+		camera.global_position = global_position + target_pos
+		camera.look_at(global_position + Vector3(0, 1.0, 0))
+		
+		# 显示玩家mesh，隐藏影子专用mesh
+		if player_mesh:
+			player_mesh.visible = true
+		if shadow_mesh:
+			shadow_mesh.visible = false
+		
+		# 隐藏准星和手
+		if crosshair:
+			crosshair.visible = false
+		if left_hand:
+			left_hand.visible = false
+		if right_hand:
+			right_hand.visible = false
+
+func _update_attack_animation(delta):
+	if not is_first_person:
+		return
+	
+	# 检测鼠标按键状态
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		right_hand_attacking = true
+	else:
+		right_hand_attacking = false
+	
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		left_hand_attacking = true
+	else:
+		left_hand_attacking = false
+	
+	# 更新左手攻击动画
+	if left_hand_attacking:
+		left_attack_time += delta
+		var t = fmod(left_attack_time, attack_duration) / attack_duration
+		
+		# 攻击动画：向前下方挥动（循环）
+		var swing_progress = sin(t * PI)  # 0 -> 1 -> 0
+		var attack_pos = left_hand_default_pos + Vector3(0.15, -0.1, -0.25) * swing_progress
+		var attack_rot = left_hand_default_rot + Vector3(-0.8, -0.2, 0) * swing_progress
+		left_hand.position = attack_pos
+		left_hand.rotation = attack_rot
+	else:
+		# 恢复默认位置
+		left_hand.position = left_hand_default_pos
+		left_hand.rotation = left_hand_default_rot
+	
+	# 更新右手攻击动画
+	if right_hand_attacking:
+		right_attack_time += delta
+		var t = fmod(right_attack_time, attack_duration) / attack_duration
+		
+		# 攻击动画：向前下方挥动（循环）
+		var swing_progress = sin(t * PI)  # 0 -> 1 -> 0
+		var attack_pos = right_hand_default_pos + Vector3(-0.15, -0.1, -0.25) * swing_progress
+		var attack_rot = right_hand_default_rot + Vector3(-0.8, 0.2, 0) * swing_progress
+		right_hand.position = attack_pos
+		right_hand.rotation = attack_rot
+	else:
+		# 恢复默认位置
+		right_hand.position = right_hand_default_pos
+		right_hand.rotation = right_hand_default_rot

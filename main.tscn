@@ -1,0 +1,52 @@
+[gd_scene load_steps=8 format=3 uid="uid://main_scene"]
+
+[ext_resource type="Script" path="res://scripts/GameMain.gd" id="1_game_main"]
+[ext_resource type="Script" path="res://scripts/GameManager.gd" id="2_game_manager"]
+[ext_resource type="Script" path="res://scripts/PlayerController.gd" id="3_player"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
+sky_top_color = Color(0.0509804, 0.529412, 0.807843, 1)
+sky_horizon_color = Color(0.557647, 0.797422, 0.91451, 1)
+ground_bottom_color = Color(0.101961, 0.101961, 0.101961, 1)
+ground_horizon_color = Color(0.557647, 0.797422, 0.91451, 1)
+
+[sub_resource type="Sky" id="Sky_1"]
+sky_material = SubResource("ProceduralSkyMaterial_1")
+
+[sub_resource type="Environment" id="Environment_1"]
+background_mode = 2
+sky = SubResource("Sky_1")
+
+[node name="MainScene" type="Node3D"]
+script = ExtResource("1_game_main")
+
+[node name="World" type="Node3D" parent="."]
+
+[node name="GameManager" type="Node" parent="."]
+script = ExtResource("2_game_manager")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 10, 0)
+light_color = Color(1, 0.95, 0.9, 1)
+light_energy = 1.0
+shadow_enabled = true
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_1")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.5, 30, 16.5)
+script = ExtResource("3_player")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Label" type="Label" parent="UI"]
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 300.0
+offset_bottom = 100.0
+text = "WASD - 移动
+鼠标 - 转向
+空格 - 跳跃
+V - 切换视角
+ESC - 释放鼠标"
