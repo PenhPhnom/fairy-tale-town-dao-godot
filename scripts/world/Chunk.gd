@@ -42,6 +42,30 @@ var sand_blocks_to_update: Array[Vector3i] = []
 ## 碰撞体是否已构建
 var collision_built: bool = false
 
+## 预生成的mesh数据缓存（用于多线程）
+var mesh_data_ready: bool = false
+var exposed_blocks_cache: Array[Vector3i] = []
+var cached_vertices: PackedVector3Array = PackedVector3Array()
+var cached_normals: PackedVector3Array = PackedVector3Array()
+var cached_colors: PackedColorArray = PackedColorArray()
+var cached_indices: PackedInt32Array = PackedInt32Array()
+
+## 预定义的材质（避免每次重建时创建新材质）
+static var _default_material: StandardMaterial3D = null
+static var _lod_material: StandardMaterial3D = null
+
+## 初始化材质
+static func _init_materials():
+	if _default_material == null:
+		_default_material = StandardMaterial3D.new()
+		_default_material.vertex_color_use_as_albedo = true
+		_default_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		
+		_lod_material = StandardMaterial3D.new()
+		_lod_material.vertex_color_use_as_albedo = true
+		_lod_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_lod_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
 ## 初始化区块
 func setup(cx: int, cz: int, noise: NoiseGenerator):
 	chunk_x = cx
@@ -91,14 +115,101 @@ func generate_data_only():
 		return
 		
 	_generate_terrain_data()
+	# 在后台线程构建mesh数据（不涉及场景树操作）
+	_build_mesh_data()
 
-## 完成生成（主线程调用，创建mesh和碰撞体）
+## 预构建mesh数据（后台线程调用）
+func _build_mesh_data():
+	# 收集所有暴露的方块
+	exposed_blocks_cache.clear()
+	for key in blocks.keys():
+		var block_id = blocks[key]
+		if block_id == BlockType.AIR:
+			continue
+		
+		var pos = Vector3i(key.x, key.y, key.z)
+		if _is_block_exposed(pos.x, pos.y, pos.z):
+			exposed_blocks_cache.append(pos)
+	
+	# 构建顶点数据
+	cached_vertices.clear()
+	cached_normals.clear()
+	cached_colors.clear()
+	cached_indices.clear()
+	
+	var face_count = 0
+	for pos in exposed_blocks_cache:
+		var block_id = blocks.get(Vector3i(pos.x, pos.y, pos.z), BlockType.AIR)
+		var block_data = BlockType.get_block_data(block_id)
+		var color = block_data.color
+		
+		if not has_block(pos.x + 1, pos.y, pos.z):
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x + 1, pos.y, pos.z), Vector3.RIGHT, color, face_count)
+			face_count += 1
+		if not has_block(pos.x - 1, pos.y, pos.z):
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y, pos.z), Vector3.LEFT, color, face_count)
+			face_count += 1
+		if not has_block(pos.x, pos.y + 1, pos.z):
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y + 1, pos.z), Vector3.UP, color, face_count)
+			face_count += 1
+		if not has_block(pos.x, pos.y - 1, pos.z):
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y, pos.z), Vector3.DOWN, color, face_count)
+			face_count += 1
+		if not has_block(pos.x, pos.y, pos.z + 1):
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y, pos.z + 1), Vector3.BACK, color, face_count)
+			face_count += 1
+		if not has_block(pos.x, pos.y, pos.z - 1):
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y, pos.z), Vector3.FORWARD, color, face_count)
+			face_count += 1
+	
+	mesh_data_ready = true
+
+## 完成生成（主线程调用，应用预生成的数据）
 func finish_generation():
 	if not is_generated:
 		return
 	
-	needs_rebuild = true
-	_build_mesh()
+	# 应用预生成的mesh数据
+	if mesh_data_ready:
+		_apply_mesh_data()
+	else:
+		# 如果没有预生成数据，在这里生成
+		needs_rebuild = true
+		_build_mesh()
+
+## 应用预生成的mesh数据（主线程快速操作）
+func _apply_mesh_data():
+	array_mesh.clear_surfaces()
+	
+	if cached_vertices.size() == 0:
+		for mi in mesh_instances:
+			mi.visible = false
+		return
+	
+	for mi in mesh_instances:
+		mi.visible = true
+	
+	var arrays = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = cached_vertices
+	arrays[Mesh.ARRAY_NORMAL] = cached_normals
+	arrays[Mesh.ARRAY_COLOR] = cached_colors
+	arrays[Mesh.ARRAY_INDEX] = cached_indices
+	
+	array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	
+	_init_materials()
+	mesh_instances[0].material_override = _default_material
+	
+	# 使用mesh创建trimesh碰撞体（更可靠）
+	_build_collision()
+	
+	# 清理缓存
+	cached_vertices.clear()
+	cached_normals.clear()
+	cached_colors.clear()
+	cached_indices.clear()
+	exposed_blocks_cache.clear()
 
 ## 内部地形数据生成
 func _generate_terrain_data():
@@ -225,14 +336,12 @@ func _build_mesh():
 
 	array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
-	var material = StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-
+	# 使用预定义的材质
+	_init_materials()
 	if current_lod >= 3:
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-
-	mesh_instances[0].material_override = material
+		mesh_instances[0].material_override = _lod_material
+	else:
+		mesh_instances[0].material_override = _default_material
 
 	_build_collision()
 
@@ -246,11 +355,14 @@ func update_visibility(player_world_pos: Vector3):
 		if distance > LOD_DISTANCES[i]:
 			new_lod = i + 1
 
-	# 如果LOD改变，重建mesh
+	# 如果LOD改变，只更新材质（不重建mesh，避免卡顿）
 	if new_lod != current_lod:
 		current_lod = new_lod
-		needs_rebuild = true
-		_build_mesh()
+		_init_materials()
+		if current_lod >= 3:
+			mesh_instances[0].material_override = _lod_material
+		else:
+			mesh_instances[0].material_override = _default_material
 
 	# 根据距离设置mesh可见性（但保持碰撞体始终有效）
 	var should_be_visible = distance <= LOD_DISTANCES.back() + 2
@@ -259,7 +371,7 @@ func update_visibility(player_world_pos: Vector3):
 	for mi in mesh_instances:
 		mi.visible = should_be_visible
 
-## 构建碰撞体 - 只为表面方块创建碰撞
+## 构建碰撞体 - 使用独立方块碰撞体（更可靠）
 func _build_collision():
 	if not _collision_node:
 		return
@@ -269,13 +381,13 @@ func _build_collision():
 	for child in children:
 		child.free()
 	
-	# 检查是否有可见方块
+	# 检查是否有mesh
 	if array_mesh.get_surface_count() == 0:
 		collision_built = false
 		return
 	
-	# 只为顶层方块创建碰撞（y方向朝上的面）
-	var surface_count = 0
+	# 为每个暴露的方块创建碰撞（只创建顶面）
+	var collision_count = 0
 	for key in blocks.keys():
 		var block_id = blocks[key]
 		if block_id == BlockType.AIR:
@@ -285,7 +397,7 @@ func _build_collision():
 		var y = key.y
 		var z = key.z
 		
-		# 只为顶层方块创建碰撞（减少碰撞体数量）
+		# 只为顶层方块创建碰撞
 		if not has_block(x, y + 1, z):
 			var col = CollisionShape3D.new()
 			var box = BoxShape3D.new()
@@ -293,15 +405,9 @@ func _build_collision():
 			col.shape = box
 			col.position = Vector3(x + 0.5, y + 0.5, z + 0.5)
 			_collision_node.add_child(col)
-			surface_count += 1
-			
-			# 调试：打印顶层方块位置
-			if chunk_x == 1 and chunk_z == 1 and x == 0 and y == 18:
-				print("DEBUG: Created collision at (0, 18, 0) in chunk (1,1)")
+			collision_count += 1
 	
-	collision_built = surface_count > 0
-	if chunk_x == 1 and chunk_z == 1:
-		print("DEBUG: Chunk (1,1) collision built, surfaces: ", surface_count)
+	collision_built = collision_count > 0
 
 ## 检查方块是否暴露
 
