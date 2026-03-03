@@ -394,6 +394,9 @@ func place_block(world_pos: Vector3i, block_id: int):
 	var result = get_block_at_position(world_pos)
 	if result.get("block_id", BlockType.AIR) != BlockType.AIR:
 		return false  # 位置已占用
-		
+	
+	if not result.chunk:
+		return false  # 没有区块
+	
 	set_block_at_position(world_pos, block_id)
 	return true

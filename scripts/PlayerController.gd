@@ -359,43 +359,62 @@ func _update_attack_animation(delta):
 		right_hand.rotation = right_hand_default_rot
 
 ## 获取玩家前方看准的方块位置
+## 获取准星指向的方块（手动检测，不依赖碰撞体）
 func get_look_at_block() -> Dictionary:
 	if not game_manager:
 		return {"has_block": false}
-	
-	# 获取相机前方向量
+
+	# 使用手动射线步进检测方块
 	var ray_origin = camera.global_position
 	var ray_direction = -camera.global_transform.basis.z
-	
-	# 从近到远进行射线检测
-	var step = 0.5  # 每步0.5米
+
+	var step = 0.1  # 每步0.1米，更精确
 	var max_distance = REACH_DISTANCE
-	
 	var current_pos = ray_origin
+	
+	# 从近到远检测
 	for i in range(int(max_distance / step)):
 		current_pos += ray_direction * step
 		
 		# 转换为方块坐标
-		var block_pos = Vector3i(int(current_pos.x), int(current_pos.y), int(current_pos.z))
+		var block_pos = Vector3i(
+			int(floor(current_pos.x)),
+			int(floor(current_pos.y)),
+			int(floor(current_pos.z))
+		)
 		
 		# 检查该位置是否有方块
 		var result = game_manager.get_block_at_position(block_pos)
-		if result.get("block_id", BlockType.AIR) != BlockType.AIR:
+		var block_id = result.get("block_id", BlockType.AIR)
+		
+		if block_id != BlockType.AIR:
+			# 计算法线（基于前一个位置）
+			var prev_pos = current_pos - ray_direction * step
+			var normal = Vector3.ZERO
+			
+			# 判断撞击的是哪个面
+			var prev_block = Vector3i(int(floor(prev_pos.x)), int(floor(prev_pos.y)), int(floor(prev_pos.z)))
+			if prev_block.x != block_pos.x:
+				normal.x = sign(prev_block.x - block_pos.x)
+			elif prev_block.y != block_pos.y:
+				normal.y = sign(prev_block.y - block_pos.y)
+			elif prev_block.z != block_pos.z:
+				normal.z = sign(prev_block.z - block_pos.z)
+			
 			return {
 				"has_block": true,
 				"block_pos": block_pos,
-				"block_id": result.get("block_id", BlockType.AIR)
+				"block_id": block_id,
+				"hit_normal": normal
 			}
-	
+
 	return {"has_block": false}
 
 ## 破坏方块（左键）
 func break_block():
 	var result = get_look_at_block()
 	if result.has_block:
-		var success = game_manager.break_block(result.block_pos)
-		if success:
-			pass  # 破坏成功
+		game_manager.break_block(result.block_pos)
 
 ## 放置方块（右键）
 func place_block():
@@ -411,15 +430,12 @@ func place_block():
 			if hotbar_item and hotbar_item.item_id > 0:
 				block_to_place = hotbar_item.item_id
 		
-		# 计算放置位置（在破坏的方块旁边）
-		var ray_origin = camera.global_position
-		var ray_direction = -camera.global_transform.basis.z
-		
-		# 从方块位置向反方向走一步
+		# 使用法线计算放置位置（在被点击方块的旁边）
+		var hit_normal = result.get("hit_normal", Vector3.UP)
 		var place_pos = result.block_pos + Vector3i(
-			int(-ray_direction.x),
-			int(-ray_direction.y),
-			int(-ray_direction.z)
+			int(round(hit_normal.x)),
+			int(round(hit_normal.y)),
+			int(round(hit_normal.z))
 		)
 		
 		# 确保放置位置不在玩家体内

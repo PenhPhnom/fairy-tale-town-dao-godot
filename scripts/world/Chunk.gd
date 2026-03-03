@@ -371,7 +371,7 @@ func update_visibility(player_world_pos: Vector3):
 	for mi in mesh_instances:
 		mi.visible = should_be_visible
 
-## 构建碰撞体 - 使用独立方块碰撞体（更可靠）
+## 构建碰撞体 - 只为顶层创建（高效）
 func _build_collision():
 	if not _collision_node:
 		return
@@ -386,7 +386,7 @@ func _build_collision():
 		collision_built = false
 		return
 	
-	# 为每个暴露的方块创建碰撞（只创建顶面）
+	# 只为顶层方块创建碰撞
 	var collision_count = 0
 	for key in blocks.keys():
 		var block_id = blocks[key]
