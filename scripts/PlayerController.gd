@@ -17,6 +17,11 @@ var shadow_mesh: MeshInstance3D  # 专门用于投射影子
 var game_manager: GameManager
 var is_first_person: bool = false
 
+# 背包系统
+var inventory: Inventory
+var hotbar_ui: HotbarUI
+var inventory_ui: InventoryUI
+
 # 第一人称UI
 var crosshair: Control
 var left_hand: MeshInstance3D
@@ -39,11 +44,14 @@ func _ready():
 	_setup_collision()
 	_setup_mesh()
 	_setup_camera()
-	
+
+	# 初始化背包系统
+	_setup_inventory()
+
 	game_manager = GameManager.instance
 	if game_manager:
 		game_manager.set_player(self)
-	
+
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _setup_collision():
@@ -160,9 +168,21 @@ func _input(event):
 			is_first_person = not is_first_person
 			print("View mode changed to: ", "First" if is_first_person else "Third")
 		if event.keycode == KEY_ESCAPE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			# 如果背包打开，先关闭背包
+			if inventory_ui and inventory_ui.is_inventory_visible():
+				inventory_ui.toggle()
+			else:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		# E键打开/关闭背包
+		if event.keycode == KEY_E:
+			if inventory_ui:
+				inventory_ui.toggle()
 	
 	if event is InputEventMouseButton and event.pressed:
+		# 如果背包打开，禁用鼠标点击
+		if inventory_ui and inventory_ui.is_inventory_visible():
+			return
+
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		elif is_first_person:
@@ -171,6 +191,21 @@ func _input(event):
 				right_hand_attacking = true  # 左键右手攻击
 			elif event.button_index == MOUSE_BUTTON_RIGHT:
 				left_hand_attacking = true  # 右键左手攻击
+	elif event is InputEventMouseButton and not event.pressed:
+		# 滚轮切换快捷栏（只在1-9之间切换）- 使用 not event.pressed 确保滚轮事件被正确处理
+		if inventory:
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				var current = inventory.selected_hotbar_slot
+				if current <= 1:
+					inventory.select_hotbar_slot(9)
+				else:
+					inventory.select_hotbar_slot(current - 1)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				var current = inventory.selected_hotbar_slot
+				if current >= 9:
+					inventory.select_hotbar_slot(1)
+				else:
+					inventory.select_hotbar_slot(current + 1)
 
 func _physics_process(delta):
 	_update_camera()
@@ -237,10 +272,40 @@ func _update_camera():
 		# 隐藏准星和手
 		if crosshair:
 			crosshair.visible = false
-		if left_hand:
-			left_hand.visible = false
-		if right_hand:
-			right_hand.visible = false
+
+func _setup_inventory():
+	# 创建背包数据
+	inventory = Inventory.new()
+
+	# 创建快捷栏UI
+	hotbar_ui = HotbarUI.new()
+	add_child(hotbar_ui)
+	hotbar_ui.setup(inventory)
+
+	# 创建背包UI
+	inventory_ui = InventoryUI.new()
+	add_child(inventory_ui)
+	inventory_ui.setup(inventory)
+	inventory_ui.set_player(self)
+
+	# 监听背包UI显示状态
+	inventory_ui.inventory_toggled.connect(_on_inventory_toggled)
+
+	# 监听宠物召唤按钮
+	inventory_ui.pet_summon_clicked.connect(_on_pet_summon_clicked)
+
+func _on_inventory_toggled(visible: bool):
+	if visible:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		# 隐藏准星
+		if crosshair:
+			crosshair.visible = false
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _on_pet_summon_clicked():
+	# TODO: 实现宠物召唤逻辑
+	print("宠物召唤!")
 
 func _update_attack_animation(delta):
 	if not is_first_person:

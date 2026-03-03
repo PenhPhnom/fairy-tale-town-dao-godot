@@ -44,9 +44,11 @@ script = ExtResource("3_player")
 offset_left = 10.0
 offset_top = 10.0
 offset_right = 300.0
-offset_bottom = 100.0
+offset_bottom = 130.0
 text = "WASD - 移动
 鼠标 - 转向
 空格 - 跳跃
 V - 切换视角
+E - 打开背包
+滚轮 - 切换快捷栏
 ESC - 释放鼠标"
