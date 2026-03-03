@@ -276,7 +276,8 @@ func _setup_model_viewport():
 	# 创建相机
 	model_camera = Camera3D.new()
 	model_camera.position = Vector3(0, 0.5, 3)
-	model_camera.look_at(Vector3(0, 0, 0))
+	# 使用 look_at_from_position 代替 look_at，避免节点不在树中的问题
+	model_camera.look_at_from_position(Vector3(0, 0.5, 3), Vector3(0, 0, 0), Vector3.UP)
 	model_camera.fov = 35
 	model_viewport.add_child(model_camera)
 

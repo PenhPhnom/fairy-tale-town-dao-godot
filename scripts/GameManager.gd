@@ -6,16 +6,16 @@ extends Node
 ## 单例实例
 static var instance: GameManager
 
-## 区块尺寸配置
-const CHUNK_SIZE_X: int = 32
-const CHUNK_SIZE_Y: int = 255
-const CHUNK_SIZE_Z: int = 32
+## 区块尺寸配置（与Minecraft类似）
+const CHUNK_SIZE_X: int = 16
+const CHUNK_SIZE_Y: int = 128
+const CHUNK_SIZE_Z: int = 16
 
 ## 方块尺寸（米）
 var block_size: float = 1.0
 
-## 区块加载半径（以区块为单位）
-var load_radius: int = 2
+## 游戏设置（动态加载）
+var game_settings: RefCounted
 
 ## 世界根节点
 var world_root: Node3D
@@ -35,8 +35,29 @@ var sand_physics: Node
 ## 是否初始化
 var is_initialized: bool = false
 
+## 异步加载队列
+var pending_chunks: Array[Vector2i] = []
+var is_loading: bool = false
+
+## 线程相关
+var worker_thread: Thread
+var thread_mutex: Mutex
+var chunks_to_generate: Array[Vector2i] = []
+var generated_chunks: Array[Dictionary] = []  # 存储生成的区块数据
+
+## 上次加载的玩家位置（用于检测移动）
+var last_player_chunk: Vector2i = Vector2i.ZERO
+
 func _ready():
 	instance = self
+	# 初始化游戏设置
+	var GameSettingsScript = load("res://scripts/GameSettings.gd")
+	game_settings = GameSettingsScript.new()
+	game_settings.load_settings()
+	
+	# 初始化线程
+	thread_mutex = Mutex.new()
+	worker_thread = Thread.new()
 
 ## 初始化游戏管理器
 ## @param p_world_root: 世界根节点
@@ -51,14 +72,16 @@ func initialize(
 ):
 	world_root = p_world_root
 	block_size = p_block_size
-	
+
 	# 创建噪声生成器
 	noise_generator = NoiseGenerator.new(p_seed, p_frequency)
-	
+
 	# 创建沙子物理系统
 	_sand_physics_system()
-	
+
 	is_initialized = true
+
+	print("GameManager initialized - chunk size: 16x128x16, render distance: ", game_settings.get_render_distance_name())
 
 ## 设置沙子物理系统
 func _sand_physics_system():
@@ -71,10 +94,16 @@ func _sand_physics_system():
 func set_block_size(size: float):
 	block_size = max(0.1, size)
 
-## 设置区块加载半径
-## @param radius: 加载半径（区块数）
+## 设置区块加载半径（已废弃，使用GameSettings）
 func set_load_radius(radius: int):
-	load_radius = max(1, radius)
+	if game_settings:
+		game_settings.set_render_distance(radius)
+
+## 重新加载区块（设置更改后调用）
+func reload_chunks():
+	# 不立即清除所有区块，而是重置状态让系统自然更新
+	last_player_chunk = Vector2i.ZERO  # 强制重新计算需要加载的区块
+	print("渲染距离已更改，将渐进式更新区块")
 
 ## 设置噪声种子
 ## @param seed: 新的种子
@@ -91,56 +120,122 @@ func load_chunks_around_player():
 	# 确保已初始化
 	if not is_initialized or not noise_generator:
 		return
-		
+
 	if not player_node:
 		return
-		
+	
+	# 从设置获取渲染距离
+	var load_radius = game_settings.render_distance if game_settings else 3
+	# 卸载距离比加载距离多1，防止玩家脚下的区块被卸载
+	var unload_radius = load_radius + 1
+
 	var player_pos = player_node.global_position
 	var player_chunk_x = int(floor(player_pos.x / block_size / CHUNK_SIZE_X))
 	var player_chunk_z = int(floor(player_pos.z / block_size / CHUNK_SIZE_Z))
-	
-	# 卸载远处的区块
-	var chunks_to_unload = []
-	for key in chunks.keys():
-		var cx = key.x
-		var cz = key.y
-		var dist = max(abs(cx - player_chunk_x), abs(cz - player_chunk_z))
-		if dist > load_radius + 1:
-			chunks_to_unload.append(key)
-	
-	for key in chunks_to_unload:
-		_unload_chunk(key)
-	
-	# 异步加载新区块
-	var chunks_to_load = []
+
+	# 检查是否需要重新加载（玩家移动到新区块时）
+	var current_player_chunk = Vector2i(player_chunk_x, player_chunk_z)
+	if current_player_chunk == last_player_chunk:
+		# 玩家没移动，不需要重新计算
+		return
+
+	last_player_chunk = current_player_chunk
+
+	# 计算需要加载的区块
+	var chunks_to_load: Array[Vector2i] = []
+	var chunks_to_unload: Array[Vector2i] = []
+
+	# 标记当前应该存在的区块（加载范围）
+	var should_exist: Dictionary = {}
+
 	for x in range(player_chunk_x - load_radius, player_chunk_x + load_radius + 1):
 		for z in range(player_chunk_z - load_radius, player_chunk_z + load_radius + 1):
 			var key = Chunk.get_chunk_key(x, z)
+			should_exist[key] = true
 			if not chunks.has(key):
 				chunks_to_load.append(Vector2i(x, z))
-	
-	# 使用call_deferred异步加载
-	for i in range(min(chunks_to_load.size(), 1)):  # 每帧最多加载1个区块
-		var chunk_pos = chunks_to_load[i]
-		call_deferred("_load_chunk", chunk_pos.x, chunk_pos.y)
 
-## 加载指定区块
-func _load_chunk(cx: int, cz: int):
-	var key = Chunk.get_chunk_key(cx, cz)
+	# 找出需要卸载的区块（超出卸载范围才卸载）
+	for key in chunks.keys():
+		var chunk = chunks[key]
+		var dx = abs(chunk.chunk_x - player_chunk_x)
+		var dz = abs(chunk.chunk_z - player_chunk_z)
+		# 只有超出卸载距离才卸载
+		if dx > unload_radius or dz > unload_radius:
+			chunks_to_unload.append(key)
+
+	# 按距离排序（优先加载近的区块）
+	chunks_to_load.sort_custom(func(a, b): 
+		return a.distance_squared_to(current_player_chunk) < b.distance_squared_to(current_player_chunk))
+
+	# 添加到加载队列
+	for chunk_pos in chunks_to_load:
+		if not pending_chunks.has(chunk_pos):
+			pending_chunks.append(chunk_pos)
+
+	# 卸载远处区块
+	for key in chunks_to_unload:
+		_unload_chunk(key)
+
+## 异步加载处理（每帧加载区块）
+func _process_async_loading():
+	if is_loading:
+		return
+
+	if pending_chunks.is_empty():
+		return
+
+	is_loading = true
+
+	# 从设置获取每帧最大加载区块数
+	var max_per_frame = game_settings.max_chunks_per_frame if game_settings else 2
+	var loaded = 0
 	
+	# 批量加载区块，减少调用开销
+	while loaded < max_per_frame and not pending_chunks.is_empty():
+		var chunk_pos = pending_chunks.pop_front()
+		_load_chunk_deferred(chunk_pos.x, chunk_pos.y)
+		loaded += 1
+
+	is_loading = false
+
+## 延迟加载区块（异步）
+func _load_chunk_deferred(cx: int, cz: int):
+	var key = Chunk.get_chunk_key(cx, cz)
+
+	if chunks.has(key):
+		return
+
 	# 创建区块节点
 	var chunk = Chunk.new()
 	chunk.name = "Chunk_%d_%d" % [cx, cz]
 	chunk.setup(cx, cz, noise_generator)
-	
+
 	# 生成地形
 	chunk.generate()
-	
+
 	# 添加到世界
 	world_root.add_child(chunk)
 	chunks[key] = chunk
-	
-	print("Loaded chunk %d,%d" % [cx, cz])
+
+## 同步加载区块（用于初始化）
+func load_chunk_sync(cx: int, cz: int):
+	var key = Chunk.get_chunk_key(cx, cz)
+
+	if chunks.has(key):
+		return
+
+	# 创建区块节点
+	var chunk = Chunk.new()
+	chunk.name = "Chunk_%d_%d" % [cx, cz]
+	chunk.setup(cx, cz, noise_generator)
+
+	# 生成地形
+	chunk.generate()
+
+	# 添加到世界
+	world_root.add_child(chunk)
+	chunks[key] = chunk
 
 ## 卸载指定区块
 func _unload_chunk(key: Vector2i):
@@ -212,6 +307,29 @@ func get_block_data(block_id: int) -> BlockType.BlockData:
 ## 检查方块是否有碰撞
 func has_collision(block_id: int) -> bool:
 	return BlockType.get_block_data(block_id).has_collision
+
+## 定期检查区块加载（每帧调用）
+var _frame_counter: int = 0
+
+func _process(_delta: float):
+	if not is_initialized or not player_node:
+		return
+
+	_frame_counter += 1
+
+	# 每帧处理异步加载
+	_process_async_loading()
+
+	# 每60帧检查一次区块加载
+	if _frame_counter % 60 == 0:
+		load_chunks_around_player()
+
+	# 每120帧更新一次区块可见性（减少计算）
+	if _frame_counter % 120 == 0:
+		var player_pos = player_node.global_position
+		for key in chunks.keys():
+			var chunk = chunks[key]
+			chunk.update_visibility(player_pos)
 
 ## 处理沙子物理更新
 func _process_sand_physics(delta: float):

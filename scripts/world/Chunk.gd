@@ -3,9 +3,9 @@ class_name Chunk
 extends Node3D
 
 ## 区块尺寸
-const SIZE_X: int = 32
-const SIZE_Y: int = 255
-const SIZE_Z: int = 32
+const SIZE_X: int = 16
+const SIZE_Y: int = 128
+const SIZE_Z: int = 16
 
 ## 区块坐标
 var chunk_x: int = 0
@@ -20,30 +20,53 @@ var is_generated: bool = false
 ## 噪声生成器引用
 var noise_generator: NoiseGenerator
 
-## Mesh实例
-var mesh_instance: MeshInstance3D
+## Mesh实例（多个LOD级别）
+var mesh_instances: Array[MeshInstance3D] = []
 var array_mesh: ArrayMesh
+
+## LOD距离阈值（与加载半径匹配）
+const LOD_DISTANCES: Array[int] = [2, 4, 6, 8]  # 4个LOD级别
+
+## 当前LOD级别
+var current_lod: int = 0
 
 ## 是否需要重建mesh
 var needs_rebuild: bool = false
 
+## 区块世界位置（用于距离计算）
+var world_position: Vector3
+
 ## 需要更新的沙子方块列表
 var sand_blocks_to_update: Array[Vector3i] = []
+
+## 碰撞体是否已构建
+var collision_built: bool = false
 
 ## 初始化区块
 func setup(cx: int, cz: int, noise: NoiseGenerator):
 	chunk_x = cx
 	chunk_z = cz
 	noise_generator = noise
-	
+
+	# 计算并设置区块世界位置
+	world_position = Vector3(cx * SIZE_X, 0, cz * SIZE_Z)
+	position = world_position  # 关键：设置节点位置！
+
+	# 创建主mesh
 	array_mesh = ArrayMesh.new()
-	mesh_instance = MeshInstance3D.new()
+	var mesh_instance = MeshInstance3D.new()
 	mesh_instance.mesh = array_mesh
+	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	add_child(mesh_instance)
-	
+	mesh_instances.append(mesh_instance)
+
 	# 创建碰撞体节点
 	_collision_node = StaticBody3D.new()
+	_collision_node.collision_layer = 1
+	_collision_node.collision_mask = 1
 	add_child(_collision_node)
+
+	visible = true
 
 var _collision_node: StaticBody3D
 
@@ -106,93 +129,131 @@ func has_block(x: int, y: int, z: int) -> bool:
 func _build_mesh():
 	if not needs_rebuild:
 		return
-	
+
 	needs_rebuild = false
-	
+
 	array_mesh.clear_surfaces()
-	
-	var vertices = PackedVector3Array()
-	var normals = PackedVector3Array()
-	var colors = PackedColorArray()
-	var indices = PackedInt32Array()
-	
-	var face_count = 0
-	
+
+	# 收集所有暴露的方块
+	var exposed_blocks: Array[Vector3i] = []
 	for key in blocks.keys():
 		var block_id = blocks[key]
 		if block_id == BlockType.AIR:
 			continue
 		
-		var x = key.x
-		var y = key.y
-		var z = key.z
-		
+		var pos = Vector3i(key.x, key.y, key.z)
+		if _is_block_exposed(pos.x, pos.y, pos.z):
+			exposed_blocks.append(pos)
+	
+	# 如果没有暴露的方块，隐藏mesh
+	if exposed_blocks.size() == 0:
+		for mi in mesh_instances:
+			mi.visible = false
+		return
+
+	for mi in mesh_instances:
+		mi.visible = true
+
+	var vertices = PackedVector3Array()
+	var normals = PackedVector3Array()
+	var colors = PackedColorArray()
+	var indices = PackedInt32Array()
+
+	var face_count = 0
+	
+	# 构建mesh
+	for pos in exposed_blocks:
+		var block_id = blocks.get(Vector3i(pos.x, pos.y, pos.z), BlockType.AIR)
 		var block_data = BlockType.get_block_data(block_id)
 		var color = block_data.color
 		
-		# 只添加暴露的面
-		if not has_block(x + 1, y, z):
-			_add_face(vertices, normals, colors, indices, Vector3(x + 1, y, z), Vector3.RIGHT, color, face_count)
+		# 添加暴露的面
+		if not has_block(pos.x + 1, pos.y, pos.z):
+			_add_face(vertices, normals, colors, indices, Vector3(pos.x + 1, pos.y, pos.z), Vector3.RIGHT, color, face_count)
 			face_count += 1
-		
-		if not has_block(x - 1, y, z):
-			_add_face(vertices, normals, colors, indices, Vector3(x, y, z), Vector3.LEFT, color, face_count)
+		if not has_block(pos.x - 1, pos.y, pos.z):
+			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y, pos.z), Vector3.LEFT, color, face_count)
 			face_count += 1
-		
-		if not has_block(x, y + 1, z):
-			_add_face(vertices, normals, colors, indices, Vector3(x, y + 1, z), Vector3.UP, color, face_count)
+		if not has_block(pos.x, pos.y + 1, pos.z):
+			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y + 1, pos.z), Vector3.UP, color, face_count)
 			face_count += 1
-		
-		if not has_block(x, y - 1, z):
-			_add_face(vertices, normals, colors, indices, Vector3(x, y, z), Vector3.DOWN, color, face_count)
+		if not has_block(pos.x, pos.y - 1, pos.z):
+			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y, pos.z), Vector3.DOWN, color, face_count)
 			face_count += 1
-		
-		if not has_block(x, y, z + 1):
-			_add_face(vertices, normals, colors, indices, Vector3(x, y, z + 1), Vector3.BACK, color, face_count)
+		if not has_block(pos.x, pos.y, pos.z + 1):
+			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y, pos.z + 1), Vector3.BACK, color, face_count)
 			face_count += 1
-		
-		if not has_block(x, y, z - 1):
-			_add_face(vertices, normals, colors, indices, Vector3(x, y, z), Vector3.FORWARD, color, face_count)
+		if not has_block(pos.x, pos.y, pos.z - 1):
+			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y, pos.z), Vector3.FORWARD, color, face_count)
 			face_count += 1
-	
-	if vertices.size() == 0:
-		return
-	
+
 	var arrays = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
-	
+
 	array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	
+
 	var material = StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED  # 双面渲染
-	mesh_instance.material_override = material
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	if current_lod >= 3:
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	mesh_instances[0].material_override = material
+
+	_build_collision()
+
+## 根据玩家距离更新可见性
+func update_visibility(player_world_pos: Vector3):
+	var distance = world_position.distance_to(player_world_pos) / SIZE_X
+
+	# 计算LOD级别
+	var new_lod = 0
+	for i in range(LOD_DISTANCES.size()):
+		if distance > LOD_DISTANCES[i]:
+			new_lod = i + 1
+
+	# 如果LOD改变，重建mesh
+	if new_lod != current_lod:
+		current_lod = new_lod
+		needs_rebuild = true
+		_build_mesh()
+
+	# 根据距离设置mesh可见性（但保持碰撞体始终有效）
+	var should_be_visible = distance <= LOD_DISTANCES.back() + 2
 	
-	# 创建碰撞体 - 为每个方块创建Box碰撞体
-	if _collision_node:
-		for key in blocks.keys():
-			var block_id = blocks[key]
-			if block_id == BlockType.AIR:
-				continue
-			
-			var x = key.x
-			var y = key.y
-			var z = key.z
-			
-			# 只为暴露的方块创建碰撞体
-			if _is_block_exposed(x, y, z):
-				var col = CollisionShape3D.new()
-				var box = BoxShape3D.new()
-				box.size = Vector3(1, 1, 1)
-				col.shape = box
-				col.position = Vector3(x + 0.5, y + 0.5, z + 0.5)
-				_collision_node.add_child(col)
+	# 只更新mesh可见性，不更新整个节点可见性（保持碰撞）
+	for mi in mesh_instances:
+		mi.visible = should_be_visible
+
+## 构建碰撞体
+func _build_collision():
+	if collision_built:
+		return
+		
+	if not _collision_node:
+		return
+
+	# 清除旧碰撞体
+	for child in _collision_node.get_children():
+		child.queue_free()
 	
-	print("Chunk %d,%d: %d blocks, %d faces" % [chunk_x, chunk_z, blocks.size(), face_count])
+	if array_mesh.get_surface_count() == 0:
+		return
+	
+	# 使用trimesh碰撞体
+	var col = CollisionShape3D.new()
+	var shape = array_mesh.create_trimesh_shape()
+	if shape:
+		col.shape = shape
+		_collision_node.add_child(col)
+		collision_built = true
+
+## 检查方块是否暴露
 
 ## 检查方块是否暴露
 func _is_block_exposed(x: int, y: int, z: int) -> bool:

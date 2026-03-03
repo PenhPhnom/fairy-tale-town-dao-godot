@@ -60,7 +60,8 @@ func get_noise_3d(x: float, y: float, z: float) -> float:
 ## @param sea_level: 海平面高度
 ## @param terrain_height: 地形高度范围
 func get_terrain_height(x: int, z: int, sea_level: int = 20, terrain_height: int = 16) -> int:
-	var noise_val = get_noise_2d(x * frequency, z * frequency)
+	# 注意：noise已经设置了frequency，不需要再乘
+	var noise_val = get_noise_2d(float(x), float(z))
 	# 将噪声值从 [-1, 1] 映射到 [0, terrain_height]
 	var height = int((noise_val + 1.0) * 0.5 * terrain_height)
 	return height + sea_level - terrain_height / 2

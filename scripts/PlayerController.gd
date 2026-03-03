@@ -62,6 +62,12 @@ func _setup_collision():
 	col.shape = shape
 	col.position.y = player_height / 2
 	add_child(col)
+	
+	# 设置碰撞层（第1层与世界碰撞）
+	collision_layer = 1
+	collision_mask = 1
+	
+	print("Player collision setup complete")
 
 func _setup_mesh():
 	# 主玩家mesh（第三人称可见）
