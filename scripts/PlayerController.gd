@@ -27,7 +27,7 @@ var crosshair: Control
 var left_hand: MeshInstance3D
 var right_hand: MeshInstance3D
 
-# 攻击动画
+# 攻击动画默认位置
 var left_hand_default_pos: Vector3 = Vector3(-0.35, -0.25, -0.4)
 var left_hand_default_rot: Vector3 = Vector3(0.3, 0.2, 0)  # 手掌朝上
 var right_hand_default_pos: Vector3 = Vector3(0.35, -0.25, -0.4)
@@ -39,8 +39,10 @@ var left_attack_time: float = 0.0
 var right_attack_time: float = 0.0
 var attack_duration: float = 0.3  # 攻击动画时长
 
+## 破坏/放置范围
+const REACH_DISTANCE: float = 5.0
+
 func _ready():
-	print("=== PLAYER CONTROLLER STARTING ===")
 	_setup_collision()
 	_setup_mesh()
 	_setup_camera()
@@ -66,8 +68,6 @@ func _setup_collision():
 	# 设置碰撞层（第1层与世界碰撞）
 	collision_layer = 1
 	collision_mask = 1
-	
-	print("Player collision setup complete")
 
 func _setup_mesh():
 	# 主玩家mesh（第三人称可见）
@@ -97,7 +97,6 @@ func _setup_mesh():
 	add_child(shadow_mesh)
 
 func _setup_camera():
-	print("Creating camera...")
 	camera = Camera3D.new()
 	camera.current = true
 	camera.near = 0.01
@@ -108,7 +107,6 @@ func _setup_camera():
 	_setup_crosshair()
 	# 创建手
 	_setup_hands()
-	print("Camera created at: ", camera.global_position)
 
 func _setup_crosshair():
 	var canvas = CanvasLayer.new()
@@ -192,11 +190,11 @@ func _input(event):
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		elif is_first_person:
-			# 第一人称模式下攻击
+			# 第一人称模式下攻击/破坏方块
 			if event.button_index == MOUSE_BUTTON_LEFT:
-				right_hand_attacking = true  # 左键右手攻击
+				break_block()  # 左键破坏方块
 			elif event.button_index == MOUSE_BUTTON_RIGHT:
-				left_hand_attacking = true  # 右键左手攻击
+				place_block()  # 右键放置方块
 	elif event is InputEventMouseButton and not event.pressed:
 		# 滚轮切换快捷栏（只在1-9之间切换）- 使用 not event.pressed 确保滚轮事件被正确处理
 		if inventory:
@@ -359,3 +357,77 @@ func _update_attack_animation(delta):
 		# 恢复默认位置
 		right_hand.position = right_hand_default_pos
 		right_hand.rotation = right_hand_default_rot
+
+## 获取玩家前方看准的方块位置
+func get_look_at_block() -> Dictionary:
+	if not game_manager:
+		return {"has_block": false}
+	
+	# 获取相机前方向量
+	var ray_origin = camera.global_position
+	var ray_direction = -camera.global_transform.basis.z
+	
+	# 从近到远进行射线检测
+	var step = 0.5  # 每步0.5米
+	var max_distance = REACH_DISTANCE
+	
+	var current_pos = ray_origin
+	for i in range(int(max_distance / step)):
+		current_pos += ray_direction * step
+		
+		# 转换为方块坐标
+		var block_pos = Vector3i(int(current_pos.x), int(current_pos.y), int(current_pos.z))
+		
+		# 检查该位置是否有方块
+		var result = game_manager.get_block_at_position(block_pos)
+		if result.get("block_id", BlockType.AIR) != BlockType.AIR:
+			return {
+				"has_block": true,
+				"block_pos": block_pos,
+				"block_id": result.get("block_id", BlockType.AIR)
+			}
+	
+	return {"has_block": false}
+
+## 破坏方块（左键）
+func break_block():
+	var result = get_look_at_block()
+	if result.has_block:
+		var success = game_manager.break_block(result.block_pos)
+		if success:
+			pass  # 破坏成功
+
+## 放置方块（右键）
+func place_block():
+	var result = get_look_at_block()
+	if result.has_block:
+		# 获取当前选中的方块类型
+		var block_to_place = BlockType.STONE  # 默认放置石头
+		
+		# 如果有库存系统，可以从快捷栏获取方块类型
+		if inventory:
+			var selected_slot = inventory.selected_hotbar_slot
+			var hotbar_item = inventory.get_hotbar_item(selected_slot)
+			if hotbar_item and hotbar_item.item_id > 0:
+				block_to_place = hotbar_item.item_id
+		
+		# 计算放置位置（在破坏的方块旁边）
+		var ray_origin = camera.global_position
+		var ray_direction = -camera.global_transform.basis.z
+		
+		# 从方块位置向反方向走一步
+		var place_pos = result.block_pos + Vector3i(
+			int(-ray_direction.x),
+			int(-ray_direction.y),
+			int(-ray_direction.z)
+		)
+		
+		# 确保放置位置不在玩家体内
+		var player_pos = global_position
+		var dist_to_player = Vector3(place_pos).distance_to(player_pos)
+		if dist_to_player < 1.0:
+			return  # 太近了，不能放置
+		
+		var success = game_manager.place_block(place_pos, block_to_place)
+		if success:
+			pass  # 放置成功

@@ -70,7 +70,7 @@ func setup(cx: int, cz: int, noise: NoiseGenerator):
 
 var _collision_node: StaticBody3D
 
-## 生成区块地形
+## 生成区块地形（同步，用于初始化）
 func generate():
 	if is_generated:
 		return
@@ -78,6 +78,30 @@ func generate():
 	if not noise_generator:
 		return
 		
+	_generate_terrain_data()
+	needs_rebuild = true  # 确保mesh会被构建
+	_build_mesh()
+
+## 只生成地形数据（用于多线程）
+func generate_data_only():
+	if is_generated:
+		return
+	
+	if not noise_generator:
+		return
+		
+	_generate_terrain_data()
+
+## 完成生成（主线程调用，创建mesh和碰撞体）
+func finish_generation():
+	if not is_generated:
+		return
+	
+	needs_rebuild = true
+	_build_mesh()
+
+## 内部地形数据生成
+func _generate_terrain_data():
 	var world_offset_x = chunk_x * SIZE_X
 	var world_offset_z = chunk_z * SIZE_Z
 	
@@ -92,16 +116,21 @@ func generate():
 			for y in range(surface_height + 1):
 				var block_type = noise_generator.get_block_type(world_x, y, world_z, surface_height)
 				if block_type != BlockType.AIR:
-					set_block(x, y, z, block_type)
+					# 直接设置blocks字典，不触发重建
+					blocks[Vector3i(x, y, z)] = block_type
 	
 	is_generated = true
-	needs_rebuild = true
-	_build_mesh()
 
 ## 设置方块
 func set_block(x: int, y: int, z: int, block_id: int):
 	var key = Vector3i(x, y, z)
-	blocks[key] = block_id
+	
+	if block_id == BlockType.AIR:
+		# 如果是空气，从字典中删除
+		blocks.erase(key)
+	else:
+		blocks[key] = block_id
+	
 	needs_rebuild = true
 	
 	if block_id == BlockType.SAND:
@@ -230,28 +259,49 @@ func update_visibility(player_world_pos: Vector3):
 	for mi in mesh_instances:
 		mi.visible = should_be_visible
 
-## 构建碰撞体
+## 构建碰撞体 - 只为表面方块创建碰撞
 func _build_collision():
-	if collision_built:
-		return
-		
 	if not _collision_node:
 		return
 
 	# 清除旧碰撞体
-	for child in _collision_node.get_children():
-		child.queue_free()
+	var children = _collision_node.get_children()
+	for child in children:
+		child.free()
 	
+	# 检查是否有可见方块
 	if array_mesh.get_surface_count() == 0:
+		collision_built = false
 		return
 	
-	# 使用trimesh碰撞体
-	var col = CollisionShape3D.new()
-	var shape = array_mesh.create_trimesh_shape()
-	if shape:
-		col.shape = shape
-		_collision_node.add_child(col)
-		collision_built = true
+	# 只为顶层方块创建碰撞（y方向朝上的面）
+	var surface_count = 0
+	for key in blocks.keys():
+		var block_id = blocks[key]
+		if block_id == BlockType.AIR:
+			continue
+		
+		var x = key.x
+		var y = key.y
+		var z = key.z
+		
+		# 只为顶层方块创建碰撞（减少碰撞体数量）
+		if not has_block(x, y + 1, z):
+			var col = CollisionShape3D.new()
+			var box = BoxShape3D.new()
+			box.size = Vector3(1, 1, 1)
+			col.shape = box
+			col.position = Vector3(x + 0.5, y + 0.5, z + 0.5)
+			_collision_node.add_child(col)
+			surface_count += 1
+			
+			# 调试：打印顶层方块位置
+			if chunk_x == 1 and chunk_z == 1 and x == 0 and y == 18:
+				print("DEBUG: Created collision at (0, 18, 0) in chunk (1,1)")
+	
+	collision_built = surface_count > 0
+	if chunk_x == 1 and chunk_z == 1:
+		print("DEBUG: Chunk (1,1) collision built, surfaces: ", surface_count)
 
 ## 检查方块是否暴露
 

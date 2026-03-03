@@ -67,14 +67,14 @@ func _game_manager_initialize():
 	game_manager.initialize(world, block_size, seed_value, frequency)
 	game_manager.set_player(player)
 
-	# 同步加载玩家出生点周围更大范围的区块
-	# 确保玩家走动时周围已经有足够的区块
-	var render_distance = game_manager.game_settings.render_distance if game_manager.game_settings else 3
+	# 同步加载玩家出生点周围的区块
+	# 玩家出生在 (16, 16)，对应 chunk (1, 1)
+	print("Loading spawn chunks...")
+	for x in range(0, 3):  # chunk 0, 1, 2
+		for z in range(0, 3):  # chunk 0, 1, 2
+			game_manager.load_chunk_sync(x, z)
 	
-	# 预加载玩家周围2圈区块
-	for x in range(-render_distance, render_distance + 1):
-		for z in range(-render_distance, render_distance + 1):
-			game_manager.load_chunk_sync(x + 1, z + 1)
+	print("Spawn chunks loaded: ", game_manager.chunks.size())
 
 func _set_player_spawn_position():
 	# 找到玩家位置下方的最高方块
@@ -82,6 +82,10 @@ func _set_player_spawn_position():
 	var spawn_z = 16
 	
 	print("Finding spawn point at (", spawn_x, ", ", spawn_z, ")...")
+	
+	# 等待物理帧确保碰撞体生效
+	await get_tree().physics_frame
+	await get_tree().physics_frame
 	
 	# 从上往下找地面
 	for y in range(50, 0, -1):

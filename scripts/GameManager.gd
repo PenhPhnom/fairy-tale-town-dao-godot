@@ -39,11 +39,14 @@ var is_initialized: bool = false
 var pending_chunks: Array[Vector2i] = []
 var is_loading: bool = false
 
-## 线程相关
-var worker_thread: Thread
-var thread_mutex: Mutex
-var chunks_to_generate: Array[Vector2i] = []
-var generated_chunks: Array[Dictionary] = []  # 存储生成的区块数据
+## 多线程相关
+var worker_thread: Thread = null
+var thread_mutex: Mutex = null
+var thread_semaphore: Semaphore = null
+var thread_running: bool = true
+var chunks_to_add: Array = []  # 主线程需要添加的区块
+var use_threading: bool = true  # 是否使用多线程
+var threading_enabled: bool = false  # 是否启用多线程（初始化后启用）
 
 ## 上次加载的玩家位置（用于检测移动）
 var last_player_chunk: Vector2i = Vector2i.ZERO
@@ -55,9 +58,19 @@ func _ready():
 	game_settings = GameSettingsScript.new()
 	game_settings.load_settings()
 	
-	# 初始化线程
-	thread_mutex = Mutex.new()
-	worker_thread = Thread.new()
+	# 检测是否支持多线程（移动端和桌面端都支持）
+	use_threading = OS.get_processor_count() > 1
+	
+	# 初始化多线程
+	if use_threading:
+		thread_mutex = Mutex.new()
+		thread_semaphore = Semaphore.new()
+		thread_running = true
+		worker_thread = Thread.new()
+		worker_thread.start(_thread_worker)
+		print("多线程区块加载已启用，处理器核心数: ", OS.get_processor_count())
+	else:
+		print("单线程模式运行")
 
 ## 初始化游戏管理器
 ## @param p_world_root: 世界根节点
@@ -168,16 +181,15 @@ func load_chunks_around_player():
 	chunks_to_load.sort_custom(func(a, b): 
 		return a.distance_squared_to(current_player_chunk) < b.distance_squared_to(current_player_chunk))
 
-	# 添加到加载队列
+	# 添加到加载队列（使用新的线程安全方法）
 	for chunk_pos in chunks_to_load:
-		if not pending_chunks.has(chunk_pos):
-			pending_chunks.append(chunk_pos)
+		_add_chunk_to_queue(chunk_pos.x, chunk_pos.y)
 
 	# 卸载远处区块
 	for key in chunks_to_unload:
 		_unload_chunk(key)
 
-## 异步加载处理（每帧加载区块）
+## 异步加载处理（协程模式，单线程时使用）
 func _process_async_loading():
 	if is_loading:
 		return
@@ -188,18 +200,44 @@ func _process_async_loading():
 	is_loading = true
 
 	# 从设置获取每帧最大加载区块数
-	var max_per_frame = game_settings.max_chunks_per_frame if game_settings else 2
-	var loaded = 0
+	var max_per_frame = game_settings.max_chunks_per_frame if game_settings else 1
 	
-	# 批量加载区块，减少调用开销
-	while loaded < max_per_frame and not pending_chunks.is_empty():
+	# 使用协程分散加载
+	for i in range(max_per_frame):
+		if pending_chunks.is_empty():
+			break
+			
 		var chunk_pos = pending_chunks.pop_front()
+		
+		# 协程方式加载，让每帧都有机会执行其他代码
 		_load_chunk_deferred(chunk_pos.x, chunk_pos.y)
-		loaded += 1
+		
+		# 让出执行权
+		if Engine.get_main_loop():
+			await Engine.get_main_loop().process_frame
 
 	is_loading = false
 
-## 延迟加载区块（异步）
+## 添加区块到加载队列
+func _add_chunk_to_queue(cx: int, cz: int):
+	var key = Chunk.get_chunk_key(cx, cz)
+	if chunks.has(key):
+		return
+	
+	var chunk_pos = Vector2i(cx, cz)
+	
+	# 只有在多线程启用后才使用线程
+	if use_threading and threading_enabled:
+		thread_mutex.lock()
+		if not pending_chunks.has(chunk_pos):
+			pending_chunks.append(chunk_pos)
+		thread_mutex.unlock()
+		_notify_thread()
+	else:
+		if not pending_chunks.has(chunk_pos):
+			pending_chunks.append(chunk_pos)
+
+## 延迟加载区块（协程模式，单线程时使用）
 func _load_chunk_deferred(cx: int, cz: int):
 	var key = Chunk.get_chunk_key(cx, cz)
 
@@ -218,6 +256,14 @@ func _load_chunk_deferred(cx: int, cz: int):
 	world_root.add_child(chunk)
 	chunks[key] = chunk
 
+## 清理（退出时调用）
+func _exit_tree():
+	thread_running = false
+	if thread_semaphore:
+		thread_semaphore.post()
+	if worker_thread and worker_thread.is_alive():
+		worker_thread.wait_to_finish()
+
 ## 同步加载区块（用于初始化）
 func load_chunk_sync(cx: int, cz: int):
 	var key = Chunk.get_chunk_key(cx, cz)
@@ -230,7 +276,7 @@ func load_chunk_sync(cx: int, cz: int):
 	chunk.name = "Chunk_%d_%d" % [cx, cz]
 	chunk.setup(cx, cz, noise_generator)
 
-	# 生成地形
+	# 同步生成地形（初始化时使用）
 	chunk.generate()
 
 	# 添加到世界
@@ -294,7 +340,10 @@ func set_block_at_position(world_pos: Vector3i, block_id: int):
 			result.local_pos.z,
 			block_id
 		)
+		# 强制重建mesh和碰撞体
+		result.chunk.needs_rebuild = true
 		result.chunk._build_mesh()
+		result.chunk._build_collision()
 
 ## 移除方块
 func remove_block_at_position(world_pos: Vector3i):
@@ -310,15 +359,23 @@ func has_collision(block_id: int) -> bool:
 
 ## 定期检查区块加载（每帧调用）
 var _frame_counter: int = 0
+var _initial_load_done: bool = false
 
 func _process(_delta: float):
-	if not is_initialized or not player_node:
-		return
-
 	_frame_counter += 1
+	
+	# 初始化完成后启用多线程
+	if not _initial_load_done and _frame_counter > 120:
+		threading_enabled = true
+		_initial_load_done = true
+	
+	# 处理多线程加载的区块
+	if threading_enabled:
+		_process_threaded_chunks()
 
-	# 每帧处理异步加载
-	_process_async_loading()
+	# 如果不使用多线程，使用协程加载
+	if not use_threading or not threading_enabled:
+		_process_async_loading()
 
 	# 每60帧检查一次区块加载
 	if _frame_counter % 60 == 0:
@@ -330,6 +387,83 @@ func _process(_delta: float):
 		for key in chunks.keys():
 			var chunk = chunks[key]
 			chunk.update_visibility(player_pos)
+
+## 多线程工作函数
+func _thread_worker():
+	while thread_running:
+		# 等待信号
+		thread_semaphore.wait()
+		
+		if not thread_running:
+			break
+		
+		# 获取下一个要加载的区块
+		thread_mutex.lock()
+		var chunk_pos = null
+		if not pending_chunks.is_empty():
+			chunk_pos = pending_chunks.pop_front()
+		thread_mutex.unlock()
+		
+		if chunk_pos:
+			# 在后台线程生成区块数据
+			var chunk_data = _generate_chunk_data(chunk_pos.x, chunk_pos.y)
+			
+			# 将结果放入队列，等待主线程添加
+			thread_mutex.lock()
+			chunks_to_add.append(chunk_data)
+			thread_mutex.unlock()
+
+## 在后台线程生成区块数据
+func _generate_chunk_data(cx: int, cz: int) -> Dictionary:
+	var key = Chunk.get_chunk_key(cx, cz)
+	
+	# 创建区块并生成地形数据（不涉及场景树操作）
+	var chunk = Chunk.new()
+	chunk.name = "Chunk_%d_%d" % [cx, cz]
+	chunk.setup(cx, cz, noise_generator)
+	chunk.generate_data_only()  # 只生成数据，不创建mesh
+	
+	return {
+		"key": key,
+		"chunk": chunk,
+		"cx": cx,
+		"cz": cz
+	}
+
+## 处理多线程生成的区块（主线程调用）
+func _process_threaded_chunks():
+	if not use_threading:
+		return
+	
+	thread_mutex.lock()
+	var chunks_to_process = chunks_to_add.duplicate()
+	chunks_to_add.clear()
+	thread_mutex.unlock()
+	
+	# 每帧最多添加2个区块到场景树
+	var added = 0
+	for chunk_data in chunks_to_process:
+		if added >= 2:
+			# 剩余的放回队列
+			thread_mutex.lock()
+			chunks_to_add.append(chunk_data)
+			thread_mutex.unlock()
+			break
+		
+		var key = chunk_data.key
+		var chunk = chunk_data.chunk
+		
+		if not chunks.has(key):
+			# 在主线程完成mesh和碰撞体创建
+			chunk.finish_generation()
+			world_root.add_child(chunk)
+			chunks[key] = chunk
+			added += 1
+
+## 通知线程有新工作
+func _notify_thread():
+	if use_threading and thread_semaphore:
+		thread_semaphore.post()
 
 ## 处理沙子物理更新
 func _process_sand_physics(delta: float):

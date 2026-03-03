@@ -23,8 +23,8 @@ const RENDER_DISTANCE_NAMES = {
 static var instance: RefCounted
 
 ## 当前设置
-var render_distance: int = RenderDistance.SHORT
-var max_chunks_per_frame: int = 2  # 每帧最大加载区块数
+var render_distance: int = RenderDistance.VERY_SHORT  # 默认极近，性能更好
+var max_chunks_per_frame: int = 1  # 每帧最大加载区块数（默认1更流畅）
 var enable_lod: bool = true  # 是否启用LOD
 var enable_shadows: bool = true  # 是否启用阴影
 var enable_threaded_loading: bool = true  # 是否启用线程加载
@@ -72,8 +72,8 @@ func save_settings():
 func load_settings():
 	var config = ConfigFile.new()
 	if config.load("user://settings.cfg") == OK:
-		render_distance = config.get_value("performance", "render_distance", RenderDistance.SHORT)
-		max_chunks_per_frame = config.get_value("performance", "max_chunks_per_frame", 2)
+		render_distance = config.get_value("performance", "render_distance", RenderDistance.VERY_SHORT)
+		max_chunks_per_frame = config.get_value("performance", "max_chunks_per_frame", 1)
 		enable_threaded_loading = config.get_value("performance", "enable_threaded_loading", true)
 		enable_lod = config.get_value("graphics", "enable_lod", true)
 		enable_shadows = config.get_value("graphics", "enable_shadows", true)
