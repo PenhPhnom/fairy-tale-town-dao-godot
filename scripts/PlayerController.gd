@@ -360,6 +360,12 @@ func _setup_inventory():
 	# 创建操作教程UI
 	tutorial_ui = TutorialUI.new()
 	add_child(tutorial_ui)
+	
+	# 强制调用 ready（确保初始化完成）
+	if not tutorial_ui.is_node_ready():
+		await tutorial_ui.ready
+	
+	print("TutorialUI created, vbox: ", tutorial_ui.vbox)
 
 func _on_inventory_toggled(visible: bool):
 	if visible:

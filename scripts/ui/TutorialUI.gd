@@ -10,9 +10,10 @@ var scroll_container: ScrollContainer
 var vbox: VBoxContainer
 
 func _create_content() -> void:
-	# 创建主面板（居中）
+	# 创建主面板
 	var panel = Panel.new()
 	panel.custom_minimum_size = Vector2(400, 500)
+	panel.size = Vector2(400, 500)
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	
@@ -31,42 +32,31 @@ func _create_content() -> void:
 	
 	get_content_container().add_child(panel)
 	
-	# 标题栏
-	var title_bar = HBoxContainer.new()
-	title_bar.custom_minimum_size = Vector2(0, 40)
-	title_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_child(title_bar)
+	# 主布局容器
+	var main_vbox = VBoxContainer.new()
+	main_vbox.custom_minimum_size = Vector2(400, 500)
+	panel.add_child(main_vbox)
 	
-	title_label = Label.new()
+	# 标题区域
+	var title_label = Label.new()
 	title_label.text = "操作教程"
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_label.add_theme_font_size_override("font_size", 22)
+	title_label.add_theme_font_size_override("font_size", 24)
 	title_label.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
-	title_bar.add_child(title_label)
+	title_label.custom_minimum_size = Vector2(400, 50)
+	main_vbox.add_child(title_label)
 	
-	# 关闭按钮
-	var close_button = Button.new()
-	close_button.text = "×"
-	close_button.custom_minimum_size = Vector2(30, 30)
-	close_button.pressed.connect(close)
-	title_bar.add_child(close_button)
+	# 分隔线
+	var title_sep = HSeparator.new()
+	main_vbox.add_child(title_sep)
 	
 	# 内容区域（滚动）
-	var content_margin = MarginContainer.new()
-	content_margin.add_theme_constant_override("margin_left", 15)
-	content_margin.add_theme_constant_override("margin_right", 15)
-	content_margin.add_theme_constant_override("margin_top", 10)
-	content_margin.add_theme_constant_override("margin_bottom", 15)
-	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.add_child(content_margin)
-	
 	scroll_container = ScrollContainer.new()
 	scroll_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content_margin.add_child(scroll_container)
+	scroll_container.custom_minimum_size = Vector2(400, 400)
+	scroll_container.mouse_filter = Control.MOUSE_FILTER_STOP  # 拦截鼠标事件
+	main_vbox.add_child(scroll_container)
 	
 	vbox = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -74,6 +64,20 @@ func _create_content() -> void:
 	
 	# 添加操作说明
 	_add_tutorial_items()
+
+## 处理输入事件
+func _input(event: InputEvent) -> void:
+	# 只在窗口可见时拦截滚轮
+	if not visible:
+		return
+		
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			scroll_container.scroll_vertical -= 40
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			scroll_container.scroll_vertical += 40
+			get_viewport().set_input_as_handled()
 
 ## 添加教程条目
 func _add_tutorial_items() -> void:
@@ -91,26 +95,26 @@ func _add_tutorial_items() -> void:
 		"ESC - 释放鼠标",
 	]
 	
-	for line in lines:
-		var item_container = VBoxContainer.new()
-		item_container.add_theme_constant_override("separation", 2)
-		item_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in range(lines.size()):
+		var line = lines[i]
 		
+		# 为每个条目创建标签
 		var desc = Label.new()
 		desc.text = line
 		desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		desc.add_theme_font_size_override("font_size", 18)
-		desc.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+		desc.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		item_container.add_child(desc)
+		desc.custom_minimum_size = Vector2(370, 30)
+		vbox.add_child(desc)
 		
-		var separator = HSeparator.new()
-		separator.add_theme_constant_override("separation", 10)
-		item_container.add_child(separator)
-		
-		vbox.add_child(item_container)
+		# 添加分隔线（最后一个不加）
+		if i < lines.size() - 1:
+			var separator = HSeparator.new()
+			separator.add_theme_constant_override("separation", 8)
+			vbox.add_child(separator)
 
-## 打开窗口（可外部调用）
+## 打开窗口
 func open_tutorial() -> void:
 	open()
 
