@@ -49,8 +49,39 @@ func _on_settings_changed():
 	# 设置更改后重新加载区块
 	game_manager.reload_chunks()
 
+func _clear_godot_cache():
+	print("=== 清理Godot缓存 ===")
+	var project_root = ProjectSettings.globalize_path("res://")
+	print("项目根目录: ", project_root)
+	var cache_files = [
+		".godot/global_script_class_cache.cfg",
+		".godot/uid_cache.bin",
+		".godot/editor/script_editor_cache.cfg",
+		".godot/editor/filesystem_cache10",
+		".godot/editor/filesystem_update4"
+	]
+	for relative_path in cache_files:
+		var path = "res://" + relative_path
+		var abs_path = ProjectSettings.globalize_path(path)
+		print("检查文件: ", abs_path)
+		if FileAccess.file_exists(path):
+			var dir = DirAccess.open("res://")
+			if dir:
+				var err = dir.remove(relative_path)
+				if err == OK:
+					print("已删除缓存文件: ", relative_path)
+				else:
+					print("删除失败，错误码: ", err)
+			else:
+				print("无法打开目录删除: ", relative_path)
+		else:
+			print("缓存文件不存在: ", relative_path)
+	print("=== 缓存清理完成 ===")
+
 func _hot_reload():
 	print("=== 热重载开始 ===")
+	print("=== 热重载测试 ===")
+	_clear_godot_cache()
 	# 重新加载当前场景
 	var result = get_tree().reload_current_scene()
 	if result == OK:

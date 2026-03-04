@@ -202,7 +202,7 @@ func _create_character_panel() -> Panel:
 	equipment_slots.append(boots_slot.slot)
 
 	# 背包
-	var backpack_slot = _create_equipment_slot("背包")
+	var backpack_slot = _create_equipment_slot("异空间")
 	backpack_slot.slot.slot_clicked.connect(_on_slot_clicked)
 	backpack_slot.slot.slot_dragged.connect(_on_slot_dragged)
 	backpack_slot.slot.slot_dropped.connect(_on_slot_dropped)
