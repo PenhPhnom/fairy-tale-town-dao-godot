@@ -499,11 +499,11 @@ func place_marker(world_pos: Vector3i) -> bool:
 	for pos in marker_positions:
 		if pos == world_pos:
 			return false  # 已存在
-	# 放置紫色方块
-	if place_block(world_pos, BlockType.MARKER):
-		marker_positions.append(world_pos)
-		save_markers()
-		return true
+	# 放置紫色方块（已禁用）
+	# if place_block(world_pos, BlockType.MARKER):
+	marker_positions.append(world_pos)
+	save_markers()
+	return true
 	return false
 
 ## 移除标记方块
@@ -511,7 +511,7 @@ func remove_marker(world_pos: Vector3i) -> bool:
 	for i in range(marker_positions.size()):
 		if marker_positions[i] == world_pos:
 			marker_positions.remove_at(i)
-			remove_block_at_position(world_pos)
+			# remove_block_at_position(world_pos)  # 紫色方块已禁用
 			save_markers()
 			return true
 	return false
@@ -535,7 +535,7 @@ func load_markers():
 			var pos = Vector3i(dict["x"], dict["y"], dict["z"])
 			marker_positions.append(pos)
 			# 在世界上放置标记方块（确保区块已加载）
-			place_block(pos, BlockType.MARKER)
+			# place_block(pos, BlockType.MARKER)  # 紫色方块已禁用
 
 ## 在玩家出生点放置初始标记
 func place_spawn_marker():

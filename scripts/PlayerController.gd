@@ -2,6 +2,8 @@
 class_name PlayerController
 extends CharacterBody3D
 
+const TutorialUI = preload("res://scripts/ui/TutorialUI.gd")
+
 var move_speed: float = 5.0
 var jump_velocity: float = 6.0
 var gravity: float = 20.0
@@ -27,6 +29,13 @@ var crosshair: Control
 var left_hand: MeshInstance3D
 var right_hand: MeshInstance3D
 var coordinate_label: Label
+# 教程UI
+var tutorial_ui: TutorialUI
+
+# 镜头晃动效果
+var shake_amount: float = 0.1  # 晃动幅度
+var shake_speed: float = 10.0   # 晃动速度
+var shake_time: float = 0.0
 
 # 攻击动画默认位置
 var left_hand_default_pos: Vector3 = Vector3(-0.35, -0.25, -0.4)
@@ -152,6 +161,8 @@ func _setup_coordinate_display():
 	coordinate_label.add_theme_font_size_override("font_size", 18)
 	coordinate_label.add_theme_color_override("font_color", Color.WHITE)
 	container.add_child(coordinate_label)
+	
+
 
 func _setup_hands():
 	# 左手
@@ -205,6 +216,10 @@ func _input(event):
 		if event.keycode == KEY_E:
 			if inventory_ui:
 				inventory_ui.toggle()
+		# T键打开/关闭操作教程
+		if event.keycode == KEY_T:
+			if tutorial_ui:
+				tutorial_ui.toggle()
 	
 	if event is InputEventMouseButton and event.pressed:
 		# 如果背包打开，禁用鼠标点击
@@ -260,17 +275,32 @@ func _physics_process(delta):
 		velocity.y -= gravity * delta
 	
 	move_and_slide()
+	
+	# 镜头晃动效果
+	if is_on_floor() and velocity.length() > 0.1:
+		shake_time += delta * shake_speed
+	else:
+		shake_time = 0.0
 
 func _update_camera():
 	rotation.y = camera_yaw
 	
 	var target_pos: Vector3
 	
+	# 镜头晃动偏移
+	var shake_offset = Vector3.ZERO
+	if shake_time > 0.0:
+		shake_offset = Vector3(
+			sin(shake_time * 2.0) * shake_amount,
+			sin(shake_time * 3.0) * shake_amount * 0.5,
+			0.0
+		)
+	
 	if is_first_person:
 		# 第一人称
 		target_pos = Vector3(0, player_height - 0.2, 0)
 		camera.rotation = Vector3(camera_pitch, 0, 0)
-		camera.global_position = global_position + target_pos
+		camera.global_position = global_position + target_pos + shake_offset
 		
 		# 隐藏玩家mesh，显示影子专用mesh
 		if player_mesh:
@@ -326,6 +356,10 @@ func _setup_inventory():
 
 	# 监听宠物召唤按钮
 	inventory_ui.pet_summon_clicked.connect(_on_pet_summon_clicked)
+	
+	# 创建操作教程UI
+	tutorial_ui = TutorialUI.new()
+	add_child(tutorial_ui)
 
 func _on_inventory_toggled(visible: bool):
 	if visible:
@@ -339,6 +373,7 @@ func _on_inventory_toggled(visible: bool):
 func _on_pet_summon_clicked():
 	# TODO: 实现宠物召唤逻辑
 	print("宠物召唤!")
+
 
 func _update_attack_animation(delta):
 	if not is_first_person:

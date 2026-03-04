@@ -11,6 +11,7 @@ var inventory: Inventory
 
 ## UI元素
 var container: Control
+var slots_container: HBoxContainer  # 提升为成员变量
 var slots: Array[InventorySlotUI] = []
 
 ## 拖拽相关
@@ -27,32 +28,34 @@ var drag_source_index: int = -1
 func _ready():
 	# 创建底部容器
 	container = Control.new()
-	container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	container.anchor_left = 0.0
+	container.anchor_right = 1.0
 	container.anchor_top = 1.0
 	container.anchor_bottom = 1.0
-	container.offset_top = -70
-	container.offset_bottom = -10
+	container.offset_top = -60
+	container.offset_bottom = 0
+	container.offset_left = 0
+	container.offset_right = 0
 	add_child(container)
 	
-	# 添加快捷栏背景（Minecraft风格）
+	# 添加快捷栏背景
 	var bg = ColorRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0, 0, 0, 0.5)  # 半透明黑色
+	bg.color = Color(0, 0, 0, 0.5)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	container.add_child(bg)
 	
-	# 计算快捷栏总宽度：1格 + 间距(半个格子=24) + 9格 + 间距
-	# 总宽度 = 48 + 24 + 9*48 + 8*4 = 48 + 24 + 432 + 32 = 536
-	var slot_gap: int = 4  # 格子间距
-	var main_gap: int = 24  # 第一个格子和后面9个格子的间距（半个格子）
+	# 计算快捷栏间距
+	var slot_gap: int = 4
+	var main_gap: int = 24
 
 	# 创建格子容器
-	var slots_container = HBoxContainer.new()
+	slots_container = HBoxContainer.new()
 	slots_container.alignment = BoxContainer.ALIGNMENT_CENTER
 	slots_container.add_theme_constant_override("separation", slot_gap)
-	slots_container.set_anchors_preset(Control.PRESET_CENTER)
-	slots_container.offset_top = -19  # 垂直居中 (60/2 - 48/2 = 6, 从-70开始)
-	slots_container.offset_bottom = 29
+	slots_container.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	# 纵向居中：黑条高度60px - 格子52px，向上偏移4px
+	slots_container.position.y = (60 - SLOT_SIZE) / 2
 	container.add_child(slots_container)
 
 	# 创建第一个格子
@@ -94,8 +97,10 @@ func _ready():
 	if inventory:
 		inventory.inventory_changed.connect(_on_inventory_changed)
 
-	# 初始刷新
+	# 初始刷新 + 延迟对齐（避免布局未完成）
 	_refresh_slots()
+	await get_tree().create_timer(0.01).timeout
+	_align_hotbar_to_screen_center()
 
 func _create_slot() -> InventorySlotUI:
 	var slot = InventorySlotUI.new()
@@ -109,6 +114,8 @@ func setup(p_inventory: Inventory):
 	for i in range(10):
 		slots[i].setup(inventory, i, true)
 	_refresh_slots()
+	await get_tree().create_timer(0.01).timeout
+	_align_hotbar_to_screen_center()
 
 func _refresh_slots():
 	if not inventory:
@@ -176,4 +183,20 @@ func _on_slot_dropped(inventory_type: bool, index: int):
 
 func _process(_delta):
 	if dragged_texture.visible:
+		# Godot 4.x 获取鼠标位置
 		dragged_texture.position = get_viewport().get_mouse_position() - Vector2(24, 24)
+
+# 核心函数：快捷栏整体居中到屏幕中线
+func _align_hotbar_to_screen_center():
+	if not slots_container:
+		return
+	# Godot 4.x 获取视口大小
+	var screen_center_x = get_viewport().size.x / 2
+	# 【关键修复】4.x 用 size 替代 rect_size 获取控件尺寸
+	var hotbar_width = slots_container.size.x
+	# 计算X坐标：屏幕中线 - 快捷栏宽度的一半 = 整体居中
+	slots_container.position.x = screen_center_x - hotbar_width / 2
+
+# 窗口大小变化时重新对齐
+func _resized():
+	_align_hotbar_to_screen_center()
