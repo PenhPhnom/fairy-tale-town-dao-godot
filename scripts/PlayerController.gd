@@ -26,6 +26,7 @@ var inventory_ui: InventoryUI
 var crosshair: Control
 var left_hand: MeshInstance3D
 var right_hand: MeshInstance3D
+var coordinate_label: Label
 
 # 攻击动画默认位置
 var left_hand_default_pos: Vector3 = Vector3(-0.35, -0.25, -0.4)
@@ -105,6 +106,8 @@ func _setup_camera():
 	
 	# 创建准星UI
 	_setup_crosshair()
+	# 创建坐标显示UI
+	_setup_coordinate_display()
 	# 创建手
 	_setup_hands()
 
@@ -128,6 +131,27 @@ func _setup_crosshair():
 	crosshair.add_child(crosshair_label)
 	
 	crosshair.visible = false
+
+func _setup_coordinate_display():
+	var canvas = CanvasLayer.new()
+	canvas.layer = 11  # 在准星之上
+	add_child(canvas)
+	
+	var container = Control.new()
+	container.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	container.set_offset(1, 10)  # 顶部
+	container.set_offset(0, 10)  # 左侧
+	container.size = Vector2(200, 40)
+	canvas.add_child(container)
+	
+	coordinate_label = Label.new()
+	coordinate_label.text = "坐标: (0, 0, 0)"
+	coordinate_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	coordinate_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	coordinate_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	coordinate_label.add_theme_font_size_override("font_size", 18)
+	coordinate_label.add_theme_color_override("font_color", Color.WHITE)
+	container.add_child(coordinate_label)
 
 func _setup_hands():
 	# 左手
@@ -214,6 +238,7 @@ func _input(event):
 func _physics_process(delta):
 	_update_camera()
 	_update_attack_animation(delta)
+	_update_coordinate_display()
 	
 	var input_dir = Vector3.ZERO
 	if Input.is_key_pressed(KEY_W): input_dir.z -= 1
@@ -451,3 +476,9 @@ func place_block():
 		var success = game_manager.place_block(place_pos, block_to_place)
 		if success:
 			pass  # 放置成功
+
+## 更新坐标显示
+func _update_coordinate_display():
+	if coordinate_label:
+		var pos = global_position
+		coordinate_label.text = "坐标: (%.1f, %.1f, %.1f)" % [pos.x, pos.y, pos.z]

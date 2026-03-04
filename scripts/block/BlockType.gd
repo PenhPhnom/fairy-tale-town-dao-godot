@@ -11,6 +11,7 @@ const GRASS: int = 4
 const GRAVEL: int = 5
 const BEDROCK: int = 6
 const WATER: int = 7
+const MARKER: int = 8
 
 ## 方块实例缓存（静态）
 static var _registry: BlockRegistry = null

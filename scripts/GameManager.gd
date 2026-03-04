@@ -73,6 +73,10 @@ func initialize(
 	is_initialized = true
 
 	print("GameManager initialized - chunk size: 16x256x16, render distance: ", game_settings.get_render_distance_name())
+	# 加载保存的标记
+	load_markers()
+	# 加载修改过的方块
+	load_modified_blocks()
 
 ## 设置沙子物理系统
 func _sand_physics_system():
@@ -240,6 +244,30 @@ func load_chunk_sync(cx: int, cz: int):
 	chunk.generate()
 
 	chunks[key] = chunk
+	
+	# 在该区块中放置标记方块（如果存在）
+	for marker_pos in marker_positions:
+		var marker_chunk_x = marker_pos.x / CHUNK_SIZE_X
+		var marker_chunk_z = marker_pos.z / CHUNK_SIZE_Z
+		# 处理负坐标
+		if marker_pos.x < 0:
+			marker_chunk_x = (marker_pos.x + 1) / CHUNK_SIZE_X - 1
+		if marker_pos.z < 0:
+			marker_chunk_z = (marker_pos.z + 1) / CHUNK_SIZE_Z - 1
+		if marker_chunk_x == cx and marker_chunk_z == cz:
+			place_block(marker_pos, BlockType.MARKER)
+	
+	# 在该区块中放置修改过的方块（如果存在）
+	var chunk_key = Chunk.get_chunk_key(cx, cz)
+	if modified_blocks_by_chunk.has(chunk_key):
+		var chunk_modified = modified_blocks_by_chunk[chunk_key]
+		for local_pos in chunk_modified:
+			var block_id = chunk_modified[local_pos]
+			chunk.set_block(local_pos.x, local_pos.y, local_pos.z, block_id)
+		# 批量重建一次
+		chunk.needs_rebuild = true
+		chunk._build_mesh()
+		chunk._build_collision()
 
 ## 卸载指定区块
 func _unload_chunk(key: Vector2i):
@@ -305,6 +333,27 @@ func set_block_at_position(world_pos: Vector3i, block_id: int):
 
 ## 移除方块
 func remove_block_at_position(world_pos: Vector3i):
+	modified_blocks[world_pos] = BlockType.AIR
+	# 更新按区块分组的字典
+	var chunk_x: int
+	var chunk_z: int
+	if world_pos.x >= 0:
+		chunk_x = world_pos.x / CHUNK_SIZE_X
+	else:
+		chunk_x = (world_pos.x + 1) / CHUNK_SIZE_X - 1
+	if world_pos.z >= 0:
+		chunk_z = world_pos.z / CHUNK_SIZE_Z
+	else:
+		chunk_z = (world_pos.z + 1) / CHUNK_SIZE_Z - 1
+	var chunk_key = Chunk.get_chunk_key(chunk_x, chunk_z)
+	var local_x = world_pos.x - chunk_x * CHUNK_SIZE_X
+	var local_z = world_pos.z - chunk_z * CHUNK_SIZE_Z
+	var local_pos = Vector3i(local_x, world_pos.y, local_z)
+	if not modified_blocks_by_chunk.has(chunk_key):
+		modified_blocks_by_chunk[chunk_key] = {}
+	modified_blocks_by_chunk[chunk_key][local_pos] = BlockType.AIR
+	
+	save_modified_blocks()
 	set_block_at_position(world_pos, BlockType.AIR)
 
 ## 检查方块是否有碰撞
@@ -427,20 +476,156 @@ func break_block(world_pos: Vector3i, has_tool: bool = false) -> bool:
 	
 	if BlockType.is_gravity_affected(above_block_id) and above_result.chunk:
 		above_result.chunk.sand_blocks_to_update.append(above_result.local_pos)
+	
+	# 如果破坏的是标记方块，从列表中移除
+	if block_id == BlockType.MARKER:
+		remove_marker(world_pos)
 		
 	return true
+
+## === 地图标记系统 ===
+
+## 标记方块列表
+var marker_positions: Array[Vector3i] = []
+
+## 修改过的方块记录（世界坐标 -> 方块ID，0表示空气）
+var modified_blocks: Dictionary = {}
+## 按区块分组的修改方块（区块坐标 -> 局部坐标 -> 方块ID）
+var modified_blocks_by_chunk: Dictionary = {}
+
+## 在指定位置放置标记方块
+func place_marker(world_pos: Vector3i) -> bool:
+	# 检查是否已有标记
+	for pos in marker_positions:
+		if pos == world_pos:
+			return false  # 已存在
+	# 放置紫色方块
+	if place_block(world_pos, BlockType.MARKER):
+		marker_positions.append(world_pos)
+		save_markers()
+		return true
+	return false
+
+## 移除标记方块
+func remove_marker(world_pos: Vector3i) -> bool:
+	for i in range(marker_positions.size()):
+		if marker_positions[i] == world_pos:
+			marker_positions.remove_at(i)
+			remove_block_at_position(world_pos)
+			save_markers()
+			return true
+	return false
+
+## 保存标记到文件
+func save_markers():
+	var config = ConfigFile.new()
+	for i in range(marker_positions.size()):
+		var pos = marker_positions[i]
+		config.set_value("markers", "marker_" + str(i), { "x": pos.x, "y": pos.y, "z": pos.z })
+	config.save("user://markers.cfg")
+
+## 从文件加载标记
+func load_markers():
+	marker_positions.clear()
+	var config = ConfigFile.new()
+	if config.load("user://markers.cfg") == OK:
+		var keys = config.get_section_keys("markers")
+		for key in keys:
+			var dict = config.get_value("markers", key)
+			var pos = Vector3i(dict["x"], dict["y"], dict["z"])
+			marker_positions.append(pos)
+			# 在世界上放置标记方块（确保区块已加载）
+			place_block(pos, BlockType.MARKER)
+
+## 在玩家出生点放置初始标记
+func place_spawn_marker():
+	var spawn_x = 16
+	var spawn_z = 16
+	# 找到地面
+	for y in range(255, 0, -1):
+		var check_pos = Vector3i(spawn_x, y, spawn_z)
+		var result = get_block_at_position(check_pos)
+		var block_id = result.get("block_id", BlockType.AIR)
+		if block_id != BlockType.AIR:
+			# 放置标记在该方块上方一格（使其可见）
+			var marker_pos = Vector3i(spawn_x, y + 1, spawn_z)
+			place_marker(marker_pos)
+			print("放置出生点标记在 ", marker_pos)
+			return
+	print("未找到地面，无法放置出生点标记")
+
+## 保存修改过的方块
+func save_modified_blocks():
+	var config = ConfigFile.new()
+	for world_pos in modified_blocks:
+		var key = "%d,%d,%d" % [world_pos.x, world_pos.y, world_pos.z]
+		config.set_value("modified_blocks", key, modified_blocks[world_pos])
+	config.save("user://modified_blocks.cfg")
+
+## 加载修改过的方块
+func load_modified_blocks():
+	modified_blocks.clear()
+	modified_blocks_by_chunk.clear()
+	var config = ConfigFile.new()
+	if config.load("user://modified_blocks.cfg") == OK:
+		var keys = config.get_section_keys("modified_blocks")
+		for key in keys:
+			var block_id = config.get_value("modified_blocks", key)
+			var parts = key.split(",")
+			if parts.size() == 3:
+				var world_pos = Vector3i(int(parts[0]), int(parts[1]), int(parts[2]))
+				modified_blocks[world_pos] = block_id
+				# 添加到按区块分组的字典
+				var chunk_x: int
+				var chunk_z: int
+				if world_pos.x >= 0:
+					chunk_x = world_pos.x / CHUNK_SIZE_X
+				else:
+					chunk_x = (world_pos.x + 1) / CHUNK_SIZE_X - 1
+				if world_pos.z >= 0:
+					chunk_z = world_pos.z / CHUNK_SIZE_Z
+				else:
+					chunk_z = (world_pos.z + 1) / CHUNK_SIZE_Z - 1
+				var chunk_key = Chunk.get_chunk_key(chunk_x, chunk_z)
+				var local_x = world_pos.x - chunk_x * CHUNK_SIZE_X
+				var local_z = world_pos.z - chunk_z * CHUNK_SIZE_Z
+				var local_pos = Vector3i(local_x, world_pos.y, local_z)
+				if not modified_blocks_by_chunk.has(chunk_key):
+					modified_blocks_by_chunk[chunk_key] = {}
+				modified_blocks_by_chunk[chunk_key][local_pos] = block_id
 
 ## 放置方块
 ## @param world_pos: 世界坐标
 ## @param block_id: 方块ID
 func place_block(world_pos: Vector3i, block_id: int):
-	# 检查位置是否已被占用
+	# 检查位置是否已被占用（空气方块可以替换任何方块）
 	var result = get_block_at_position(world_pos)
-	if result.get("block_id", BlockType.AIR) != BlockType.AIR:
-		return false  # 位置已占用
+	if block_id != BlockType.AIR and result.get("block_id", BlockType.AIR) != BlockType.AIR:
+		return false  # 位置已占用且不是放置空气
 	
 	if not result.chunk:
 		return false  # 没有区块
 	
+	modified_blocks[world_pos] = block_id
+	# 更新按区块分组的字典
+	var chunk_x: int
+	var chunk_z: int
+	if world_pos.x >= 0:
+		chunk_x = world_pos.x / CHUNK_SIZE_X
+	else:
+		chunk_x = (world_pos.x + 1) / CHUNK_SIZE_X - 1
+	if world_pos.z >= 0:
+		chunk_z = world_pos.z / CHUNK_SIZE_Z
+	else:
+		chunk_z = (world_pos.z + 1) / CHUNK_SIZE_Z - 1
+	var chunk_key = Chunk.get_chunk_key(chunk_x, chunk_z)
+	var local_x = world_pos.x - chunk_x * CHUNK_SIZE_X
+	var local_z = world_pos.z - chunk_z * CHUNK_SIZE_Z
+	var local_pos = Vector3i(local_x, world_pos.y, local_z)
+	if not modified_blocks_by_chunk.has(chunk_key):
+		modified_blocks_by_chunk[chunk_key] = {}
+	modified_blocks_by_chunk[chunk_key][local_pos] = block_id
+	
+	save_modified_blocks()
 	set_block_at_position(world_pos, block_id)
 	return true

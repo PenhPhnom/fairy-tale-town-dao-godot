@@ -88,6 +88,8 @@ func _game_manager_initialize():
 		await get_tree().process_frame  # 每帧加载一个
 	
 	print("Spawn chunks loaded: ", game_manager.chunks.size())
+	# 放置出生点标记
+	game_manager.place_spawn_marker()
 
 func _set_player_spawn_position():
 	# 找到玩家位置下方的最高方块
