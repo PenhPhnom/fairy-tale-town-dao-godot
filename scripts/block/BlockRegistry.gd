@@ -16,6 +16,7 @@ func _register_all_blocks():
 	_blocks[BlockType.GRASS] = GrassBlock.new()
 	_blocks[BlockType.GRAVEL] = GravelBlock.new()
 	_blocks[BlockType.BEDROCK] = BedrockBlock.new()
+	_blocks[BlockType.WATER] = WaterBlock.new()
 
 ## 获取方块实例
 func get_block(block_id: int) -> Block:

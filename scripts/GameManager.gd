@@ -8,7 +8,7 @@ static var instance: GameManager
 
 ## 区块尺寸配置（与Minecraft类似）
 const CHUNK_SIZE_X: int = 16
-const CHUNK_SIZE_Y: int = 128
+const CHUNK_SIZE_Y: int = 256
 const CHUNK_SIZE_Z: int = 16
 
 ## 方块尺寸（米）
@@ -48,7 +48,7 @@ func _ready():
 	var GameSettingsScript = load("res://scripts/GameSettings.gd")
 	game_settings = GameSettingsScript.new()
 	game_settings.load_settings()
-	print("GameManager initialized - chunk size: 16x128x16, render distance: ", game_settings.get_render_distance_name())
+	print("GameManager initialized - chunk size: 16x256x16, render distance: ", game_settings.get_render_distance_name())
 
 ## 初始化游戏管理器
 ## @param p_world_root: 世界根节点
@@ -72,7 +72,7 @@ func initialize(
 
 	is_initialized = true
 
-	print("GameManager initialized - chunk size: 16x128x16, render distance: ", game_settings.get_render_distance_name())
+	print("GameManager initialized - chunk size: 16x256x16, render distance: ", game_settings.get_render_distance_name())
 
 ## 设置沙子物理系统
 func _sand_physics_system():

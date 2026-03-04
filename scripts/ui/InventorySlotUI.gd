@@ -35,7 +35,7 @@ func _ready():
 	# 创建背景
 	var bg = Panel.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.add_theme_stylebox_override("panel", _create_slot_style(Color(0.2, 0.2, 0.2, 0.8), Color(0.3, 0.3, 0.3, 0.9)))
+	bg.add_theme_stylebox_override("panel", _create_slot_style(Color(0.18, 0.18, 0.18, 0.9), Color(0.3, 0.3, 0.3, 0.9)))
 	add_child(bg)
 
 	# 创建高亮层
@@ -90,11 +90,11 @@ func _create_slot_style(normal_color: Color, hover_color: Color) -> StyleBoxFlat
 	style.border_width_top = 2
 	style.border_width_right = 2
 	style.border_width_bottom = 2
-	style.border_color = Color(0.4, 0.4, 0.4, 1)
-	style.corner_radius_top_left = 4
-	style.corner_radius_top_right = 4
-	style.corner_radius_bottom_left = 4
-	style.corner_radius_bottom_right = 4
+	style.border_color = Color(0.7, 0.7, 0.7, 1)  # Minecraft-style light gray border
+	style.corner_radius_top_left = 0
+	style.corner_radius_top_right = 0
+	style.corner_radius_bottom_left = 0
+	style.corner_radius_bottom_right = 0
 	return style
 
 func setup(p_inventory: Inventory, p_index: int, p_is_hotbar: bool = false, p_is_equipment: bool = false, p_equipment_slot: int = -1, p_is_linked_hotbar: bool = false):

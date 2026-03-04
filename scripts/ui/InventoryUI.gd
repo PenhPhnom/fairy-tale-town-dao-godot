@@ -90,16 +90,16 @@ func _create_character_panel() -> Panel:
 
 	# 面板背景样式
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.15, 0.15, 0.2, 0.95)
+	style.bg_color = Color(0.1, 0.1, 0.1, 0.95)  # Dark background similar to Minecraft
 	style.border_width_left = 2
 	style.border_width_top = 2
 	style.border_width_right = 2
 	style.border_width_bottom = 2
-	style.border_color = Color(0.4, 0.4, 0.5, 1)
-	style.corner_radius_top_left = 12
-	style.corner_radius_top_right = 12
-	style.corner_radius_bottom_left = 12
-	style.corner_radius_bottom_right = 12
+	style.border_color = Color(0.7, 0.7, 0.7, 1)  # Light gray border
+	style.corner_radius_top_left = 0
+	style.corner_radius_top_right = 0
+	style.corner_radius_bottom_left = 0
+	style.corner_radius_bottom_right = 0
 	panel.add_theme_stylebox_override("panel", style)
 
 	var hbox = HBoxContainer.new()
@@ -287,16 +287,16 @@ func _create_inventory_panel() -> Panel:
 
 	# 面板背景样式
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.15, 0.15, 0.2, 0.95)
+	style.bg_color = Color(0.1, 0.1, 0.1, 0.95)  # Dark background similar to Minecraft
 	style.border_width_left = 2
 	style.border_width_top = 2
 	style.border_width_right = 2
 	style.border_width_bottom = 2
-	style.border_color = Color(0.4, 0.4, 0.5, 1)
-	style.corner_radius_top_left = 12
-	style.corner_radius_top_right = 12
-	style.corner_radius_bottom_left = 12
-	style.corner_radius_bottom_right = 12
+	style.border_color = Color(0.7, 0.7, 0.7, 1)  # Light gray border
+	style.corner_radius_top_left = 0
+	style.corner_radius_top_right = 0
+	style.corner_radius_bottom_left = 0
+	style.corner_radius_bottom_right = 0
 	panel.add_theme_stylebox_override("panel", style)
 
 	var vbox = VBoxContainer.new()

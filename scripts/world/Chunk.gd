@@ -4,7 +4,7 @@ extends Node3D
 
 ## 区块尺寸
 const SIZE_X: int = 16
-const SIZE_Y: int = 128
+const SIZE_Y: int = 256
 const SIZE_Z: int = 16
 
 ## 区块坐标
@@ -28,6 +28,8 @@ var array_mesh: ArrayMesh
 const LOD_DISTANCES: Array[int] = [2, 4, 6, 8]  # 4个LOD级别
 
 ## 当前LOD级别
+
+const RegionConfig = preload("res://scripts/world/RegionConfig.gd")
 var current_lod: int = 0
 
 ## 是否需要重建mesh
@@ -51,20 +53,19 @@ var cached_colors: PackedColorArray = PackedColorArray()
 var cached_indices: PackedInt32Array = PackedInt32Array()
 
 ## 预定义的材质（避免每次重建时创建新材质）
-static var _default_material: StandardMaterial3D = null
-static var _lod_material: StandardMaterial3D = null
+static var _default_material: Material = null
+static var _lod_material: Material = null
 
 ## 初始化材质
 static func _init_materials():
 	if _default_material == null:
-		_default_material = StandardMaterial3D.new()
-		_default_material.vertex_color_use_as_albedo = true
-		_default_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		# 创建自定义着色器材质（Minecraft风格）
+		var shader = load("res://block_shader.gdshader")
+		_default_material = ShaderMaterial.new()
+		_default_material.shader = shader
 		
-		_lod_material = StandardMaterial3D.new()
-		_lod_material.vertex_color_use_as_albedo = true
-		_lod_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_lod_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_lod_material = ShaderMaterial.new()
+		_lod_material.shader = shader
 
 ## 初始化区块
 func setup(cx: int, cz: int, noise: NoiseGenerator):
@@ -214,12 +215,32 @@ func _generate_terrain_data():
 	var world_offset_x = chunk_x * SIZE_X
 	var world_offset_z = chunk_z * SIZE_Z
 	
+	# 获取区域配置并确定地形类型
+	var region_config = RegionConfig.new()
+	var region_index = region_config.get_region_index(chunk_x, chunk_z)
+	var terrain_type = RegionConfig.TerrainType.PLAIN  # 默认平原
+	if region_index >= 0:
+		var region = region_config.regions[region_index]
+		terrain_type = region.terrain_type
+	
+	# 根据地形类型确定海平面
+	var sea_level: int = 64
+	match terrain_type:
+		RegionConfig.TerrainType.PLAIN:
+			sea_level = 64
+		RegionConfig.TerrainType.HILL:
+			sea_level = 64
+		RegionConfig.TerrainType.MOUNTAIN:
+			sea_level = 32
+		RegionConfig.TerrainType.OCEAN:
+			sea_level = 72
+	
 	for x in range(SIZE_X):
 		for z in range(SIZE_Z):
 			var world_x = world_offset_x + x
 			var world_z = world_offset_z + z
 			
-			var surface_height = noise_generator.get_terrain_height(world_x, world_z)
+			var surface_height = noise_generator.get_terrain_height(world_x, world_z, sea_level, 16, terrain_type)
 			surface_height = clampi(surface_height, 1, SIZE_Y - 1)
 			
 			for y in range(surface_height + 1):
@@ -227,6 +248,13 @@ func _generate_terrain_data():
 				if block_type != BlockType.AIR:
 					# 直接设置blocks字典，不触发重建
 					blocks[Vector3i(x, y, z)] = block_type
+			
+			# 在海平面以下生成水方块（但不在表面高度以上）
+			for y in range(sea_level + 1):
+				if y > surface_height and y > 0:  # 仅在空气区域且非基岩层生成水
+					var key = Vector3i(x, y, z)
+					if not blocks.has(key):  # 如果该位置没有被其他方块占据
+						blocks[key] = BlockType.WATER
 	
 	is_generated = true
 

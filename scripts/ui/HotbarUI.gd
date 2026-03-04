@@ -33,7 +33,14 @@ func _ready():
 	container.offset_top = -70
 	container.offset_bottom = -10
 	add_child(container)
-
+	
+	# 添加快捷栏背景（Minecraft风格）
+	var bg = ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0, 0, 0, 0.5)  # 半透明黑色
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	container.add_child(bg)
+	
 	# 计算快捷栏总宽度：1格 + 间距(半个格子=24) + 9格 + 间距
 	# 总宽度 = 48 + 24 + 9*48 + 8*4 = 48 + 24 + 432 + 32 = 536
 	var slot_gap: int = 4  # 格子间距

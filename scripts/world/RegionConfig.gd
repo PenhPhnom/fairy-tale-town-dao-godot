@@ -7,6 +7,14 @@ extends RefCounted
 const REGION_SIZE: int = 9  # 9x9区块
 const TOTAL_REGIONS: int = 9  # 9个区域
 
+## 地形类型（与NoiseGenerator.TerrainType保持一致）
+enum TerrainType {
+	PLAIN,      # 平原
+	HILL,       # 丘陵
+	MOUNTAIN,   # 高山
+	OCEAN       # 海洋
+}
+
 ## 区域索引 (0-8)
 ## 布局:
 ## 0 | 1 | 2
@@ -20,13 +28,15 @@ class Region:
 	var start_z: int  # 起始Z区块
 	var end_z: int    # 结束Z区块 (不含)
 	var region_index: int  # 区域索引
+	var terrain_type: TerrainType  # 地形类型
 
-	func _init(p_start_x: int, p_end_x: int, p_start_z: int, p_end_z: int, p_index: int):
+	func _init(p_start_x: int, p_end_x: int, p_start_z: int, p_end_z: int, p_index: int, p_terrain_type: TerrainType = TerrainType.PLAIN):
 		start_x = p_start_x
 		end_x = p_end_x
 		start_z = p_start_z
 		end_z = p_end_z
 		region_index = p_index
+		terrain_type = p_terrain_type
 
 	## 检查区块是否属于此区域
 	func contains_chunk(cx: int, cz: int) -> bool:
@@ -65,11 +75,23 @@ func _generate_regions():
 
 		var start_x = offset + col * region_width
 		var start_z = offset + row * region_width
+		
+		# 根据区域索引分配地形类型
+		var terrain: TerrainType
+		if r == 4:
+			terrain = TerrainType.PLAIN  # 中心区域为平原
+		elif r == 0 or r == 2 or r == 6 or r == 8:
+			terrain = TerrainType.MOUNTAIN  # 角落区域为高山
+		elif r == 1 or r == 7:
+			terrain = TerrainType.OCEAN  # 顶部中间和底部中间为海洋
+		else:
+			terrain = TerrainType.HILL  # 其余边缘区域为丘陵
 
 		regions.append(Region.new(
 			start_x, start_x + region_width,
 			start_z, start_z + region_width,
-			r
+			r,
+			terrain
 		))
 
 ## 根据区块坐标获取区域索引

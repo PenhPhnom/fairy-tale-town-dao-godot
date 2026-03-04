@@ -1,0 +1,18 @@
+shader_type spatial;
+
+render_mode unshaded, cull_disabled;
+
+// 模拟Minecraft风格光照：根据法线方向调整亮度
+void fragment() {
+    vec3 normal = normalize(NORMAL);
+    float light = 1.0;
+    // 顶部（Y+）更亮，底部（Y-）稍暗，侧面中等
+    if (normal.y > 0.5) {
+        light = 1.0; // 顶部
+    } else if (normal.y < -0.5) {
+        light = 0.6; // 底部
+    } else {
+        light = 0.8; // 侧面
+    }
+    ALBEDO = COLOR.rgb * light;
+}

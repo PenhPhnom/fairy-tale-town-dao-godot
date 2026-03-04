@@ -276,6 +276,10 @@ func _update_camera():
 		# 隐藏准星和手
 		if crosshair:
 			crosshair.visible = false
+		if left_hand:
+			left_hand.visible = false
+		if right_hand:
+			right_hand.visible = false
 
 func _setup_inventory():
 	# 创建背包数据

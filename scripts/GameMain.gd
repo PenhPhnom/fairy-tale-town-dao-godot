@@ -13,8 +13,8 @@ signal hot_reload_triggered
 var settings_ui: Control
 
 func _ready():
-	# 初始化游戏管理器
-	_game_manager_initialize()
+	# 初始化游戏管理器（异步）
+	await _game_manager_initialize()
 	# 设置玩家位置
 	_set_player_spawn_position()
 	# 创建设置UI
@@ -67,12 +67,25 @@ func _game_manager_initialize():
 	game_manager.initialize(world, block_size, seed_value, frequency)
 	game_manager.set_player(player)
 
-	# 同步加载玩家出生点周围的区块
+	# 异步加载玩家出生点周围的区块，每帧一个以避免卡顿
 	# 玩家出生在 (16, 16)，对应 chunk (1, 1)
-	print("Loading spawn chunks...")
+	print("Loading spawn chunks asynchronously...")
+	var chunks_to_load = []
 	for x in range(0, 3):  # chunk 0, 1, 2
 		for z in range(0, 3):  # chunk 0, 1, 2
-			game_manager.load_chunk_sync(x, z)
+			chunks_to_load.append(Vector2i(x, z))
+	
+	# 优先加载玩家所在区块 (1, 1)
+	var player_chunk = Vector2i(1, 1)
+	if chunks_to_load.has(player_chunk):
+		game_manager.load_chunk_sync(player_chunk.x, player_chunk.y)
+		chunks_to_load.erase(player_chunk)
+		await get_tree().process_frame  # 让出一帧
+	
+	# 加载其余区块，每帧一个
+	for chunk_pos in chunks_to_load:
+		game_manager.load_chunk_sync(chunk_pos.x, chunk_pos.y)
+		await get_tree().process_frame  # 每帧加载一个
 	
 	print("Spawn chunks loaded: ", game_manager.chunks.size())
 
@@ -88,7 +101,7 @@ func _set_player_spawn_position():
 	await get_tree().physics_frame
 	
 	# 从上往下找地面
-	for y in range(50, 0, -1):
+	for y in range(255, 0, -1):
 		var check_pos = Vector3i(spawn_x, y, spawn_z)
 		var result = game_manager.get_block_at_position(check_pos)
 		var block_id = result.get("block_id", BlockType.AIR)

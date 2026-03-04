@@ -9,6 +9,14 @@ enum NoiseType {
 	SIMPLEX   # Simplex噪声
 }
 
+## 地形类型
+enum TerrainType {
+	PLAIN,      # 平原
+	HILL,       # 丘陵
+	MOUNTAIN,   # 高山
+	OCEAN       # 海洋
+}
+
 var noise: FastNoiseLite
 var noise_type: NoiseType = NoiseType.FBM
 var seed_value: int = 0
@@ -59,7 +67,22 @@ func get_noise_3d(x: float, y: float, z: float) -> float:
 ## @param z: 世界Z坐标
 ## @param sea_level: 海平面高度
 ## @param terrain_height: 地形高度范围
-func get_terrain_height(x: int, z: int, sea_level: int = 20, terrain_height: int = 16) -> int:
+func get_terrain_height(x: int, z: int, sea_level: int = 20, terrain_height: int = 16, terrain_type: TerrainType = TerrainType.PLAIN) -> int:
+	# 根据地形类型调整海平面和高度范围
+	match terrain_type:
+		TerrainType.PLAIN:
+			sea_level = 64
+			terrain_height = 32
+		TerrainType.HILL:
+			sea_level = 64
+			terrain_height = 64
+		TerrainType.MOUNTAIN:
+			sea_level = 32
+			terrain_height = 128
+		TerrainType.OCEAN:
+			sea_level = 72
+			terrain_height = 8
+	
 	# 注意：noise已经设置了frequency，不需要再乘
 	var noise_val = get_noise_2d(float(x), float(z))
 	# 将噪声值从 [-1, 1] 映射到 [0, terrain_height]
