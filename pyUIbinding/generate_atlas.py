@@ -11,7 +11,7 @@ import os
 
 # 瓦片大小
 TILE_SIZE = 64
-ATLAS_COLS = 8   # 每行8个瓦片（2的次幂，前6个用于：上、下、前、后、左、右，后2个备用）
+ATLAS_COLS = 6   # 每行8个瓦片（2的次幂，前6个用于：上、下、前、后、左、右，后2个备用）
 ATLAS_ROWS = 16  # 共16行（对应16种方块）
 IMAGE_WIDTH = TILE_SIZE * ATLAS_COLS   # 512 (2的次幂)
 IMAGE_HEIGHT = TILE_SIZE * ATLAS_ROWS  # 1024 (2的次幂)
@@ -83,8 +83,8 @@ for row in range(min(len(BLOCKS), ATLAS_ROWS)):
             fill = (r, g, b, a)  # 默认颜色
             label = f"C{col}"
         
-        # 绘制矩形
-        draw.rectangle([x0, y0, x1 - 1, y1 - 1], fill=fill, outline=(0, 0, 0, 255))
+        # 绘制矩形（无边框，避免黑边）
+        draw.rectangle([x0, y0, x1 - 1, y1 - 1], fill=fill, outline=None)
         # 绘制方块名称和方向标签
         text = f"{block_name[:3]}{label}"
         text_width = len(text) * 6
@@ -94,7 +94,7 @@ for row in range(min(len(BLOCKS), ATLAS_ROWS)):
         # 文本颜色根据亮度选择
         brightness = fill[0] * 0.299 + fill[1] * 0.587 + fill[2] * 0.114
         text_color = (0, 0, 0, 255) if brightness > 128 else (255, 255, 255, 255)
-        draw.text((tx, ty), text, fill=text_color, font=font)
+        # draw.text((tx, ty), text, fill=text_color, font=font)
 
 # 保存图像
 output_path = os.path.join(os.path.dirname(__file__), "assets", "block_atlas.png")

@@ -20,7 +20,7 @@ const CACTUS: int = 12
 const LEAF: int = 13
 
 ## 纹理图集配置（8列 x 16行瓦片，2的次幂）
-const TEXTURE_ATLAS_COLS: int = 8   # 列数（2的次幂，前6个用于方向）
+const TEXTURE_ATLAS_COLS: int = 6   # 列数（2的次幂，前6个用于方向）
 const TEXTURE_ATLAS_ROWS: int = 16  # 行数（方块ID数）
 
 ## 方向到纹理图集列索引的映射（0‑based）
