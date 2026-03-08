@@ -233,7 +233,7 @@ func _generate_terrain_data():
 	var world_offset_z = chunk_z * SIZE_Z
 	
 	# 全局海平面（暂定64）
-	var sea_level: int = 64
+	var sea_level: int = 48
 	
 	for x in range(SIZE_X):
 		for z in range(SIZE_Z):
@@ -244,9 +244,19 @@ func _generate_terrain_data():
 			var temperature = noise_generator.get_temperature(world_x, world_z)
 			var humidity = noise_generator.get_humidity(world_x, world_z)
 			var biome = Biome.get_biome_from_temperature_humidity(temperature, humidity)
-			
-			# 获取基础地形高度（使用默认地形类型PLAIN）
-			var base_height = noise_generator.get_terrain_height(world_x, world_z, sea_level, 16, NoiseGenerator.TerrainType.PLAIN)
+
+			# 根据噪声值选择地形类型（山地、丘陵、平原、海洋）
+			var terrain_noise = noise_generator.get_noise_2d(float(world_x), float(world_z))
+			var terrain_type = NoiseGenerator.TerrainType.PLAIN
+			if terrain_noise > 0.3:
+				terrain_type = NoiseGenerator.TerrainType.MOUNTAIN  # 高地
+			elif terrain_noise > 0.1:
+				terrain_type = NoiseGenerator.TerrainType.HILL  # 丘陵
+			elif terrain_noise < -0.3:
+				terrain_type = NoiseGenerator.TerrainType.OCEAN  # 海洋
+
+			# 根据选定的地形类型获取基础高度
+			var base_height = noise_generator.get_terrain_height(world_x, world_z, sea_level, 16, terrain_type)
 			# 根据生物群系调整高度
 			var surface_height = Biome.adjust_height_by_biome(base_height, biome)
 			surface_height = clampi(surface_height, 1, SIZE_Y - 1)
@@ -301,8 +311,17 @@ func _decorate_biome():
 			var prop = props[biome]
 			
 			# 计算地表高度（与_generate_terrain_data相同）
-			var sea_level: int = 64
-			var base_height = noise_generator.get_terrain_height(world_x, world_z, sea_level, 16, NoiseGenerator.TerrainType.PLAIN)
+			var sea_level: int = 48
+			# 根据噪声值选择地形类型
+			var terrain_noise = noise_generator.get_noise_2d(float(world_x), float(world_z))
+			var terrain_type = NoiseGenerator.TerrainType.PLAIN
+			if terrain_noise > 0.3:
+				terrain_type = NoiseGenerator.TerrainType.MOUNTAIN
+			elif terrain_noise > 0.1:
+				terrain_type = NoiseGenerator.TerrainType.HILL
+			elif terrain_noise < -0.3:
+				terrain_type = NoiseGenerator.TerrainType.OCEAN
+			var base_height = noise_generator.get_terrain_height(world_x, world_z, sea_level, 16, terrain_type)
 			var surface_height = Biome.adjust_height_by_biome(base_height, biome)
 			surface_height = clampi(surface_height, 1, SIZE_Y - 1)
 			

@@ -93,7 +93,7 @@ func _game_manager_initialize():
 	# 配置参数
 	var block_size = 1.0
 	var seed_value = 42
-	var frequency = 0.05
+	var frequency = 0.008  # 平衡值：地貌但仍有明显高低起伏较大
 	
 	game_manager.initialize(world, block_size, seed_value, frequency)
 	game_manager.set_player(player)

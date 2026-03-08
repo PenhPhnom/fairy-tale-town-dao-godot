@@ -59,7 +59,7 @@ func initialize(
 	p_world_root: Node3D,
 	p_block_size: float = 1.0,
 	p_seed: int = 0,
-	p_frequency: float = 0.02
+	p_frequency: float = 0.003  # 降低频率，地貌会大6-7倍（原来是0.02）
 ):
 	world_root = p_world_root
 	block_size = p_block_size

@@ -22,14 +22,14 @@ var temperature_noise: FastNoiseLite
 var humidity_noise: FastNoiseLite
 var noise_type: NoiseType = NoiseType.FBM
 var seed_value: int = 0
-var frequency: float = 0.02
+var frequency: float = 0.003  # 降低频率，让地貌更大更开阔（原来是0.02）
 var fractal_octaves: int = 4
 var fractal_lacunarity: float = 2.0
 var fractal_gain: float = 0.5
 
 func _init(
 	p_seed: int = 0,
-	p_frequency: float = 0.01,
+	p_frequency: float = 0.003,  # 默认频率0.003，地貌会大很多
 	p_noise_type: NoiseType = NoiseType.FBM
 ):
 	seed_value = p_seed
@@ -107,17 +107,17 @@ func get_terrain_height(x: int, z: int, sea_level: int = 20, terrain_height: int
 	# 根据地形类型调整海平面和高度范围
 	match terrain_type:
 		TerrainType.PLAIN:
-			sea_level = 72
+			sea_level = 64
 			terrain_height = 24
 		TerrainType.HILL:
-			sea_level = 64
+			sea_level = 56
 			terrain_height = 64
 		TerrainType.MOUNTAIN:
 			sea_level = 32
 			terrain_height = 128
 		TerrainType.OCEAN:
-			sea_level = 72
-			terrain_height = 8
+			sea_level = 48  # 降低海平面，让海洋更浅
+			terrain_height = 16
 	
 	# 注意：noise已经设置了frequency，不需要再乘
 	var noise_val = get_noise_2d(float(x), float(z))
