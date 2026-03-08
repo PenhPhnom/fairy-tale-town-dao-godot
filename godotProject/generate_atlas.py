@@ -11,10 +11,10 @@ import os
 
 # 瓦片大小
 TILE_SIZE = 64
-ATLAS_COLS = 6   # 每行6个瓦片：上、下、前、后、左、右
+ATLAS_COLS = 8   # 每行8个瓦片（2的次幂，前6个用于：上、下、前、后、左、右，后2个备用）
 ATLAS_ROWS = 16  # 共16行（对应16种方块）
-IMAGE_WIDTH = TILE_SIZE * ATLAS_COLS
-IMAGE_HEIGHT = TILE_SIZE * ATLAS_ROWS
+IMAGE_WIDTH = TILE_SIZE * ATLAS_COLS   # 512 (2的次幂)
+IMAGE_HEIGHT = TILE_SIZE * ATLAS_ROWS  # 1024 (2的次幂)
 
 # 方块列表（与BlockType中的ID顺序一致）
 BLOCKS = [
@@ -68,15 +68,20 @@ for row in range(min(len(BLOCKS), ATLAS_ROWS)):
         (r, g, min(b + 30, 255), a),                                # 右（偏蓝）
     ]
     
-    # 绘制六个瓦片
+    # 绘制六个瓦片（前6列用于方向）
     for col in range(ATLAS_COLS):
         x0 = col * TILE_SIZE
         y0 = row * TILE_SIZE
         x1 = x0 + TILE_SIZE
         y1 = y0 + TILE_SIZE
         
-        fill = variants[col]
-        label = DIRECTIONS[col]
+        # 前六列用方向变体颜色，后两列留空或用默认颜色
+        if col < len(variants):
+            fill = variants[col]
+            label = DIRECTIONS[col] if col < len(DIRECTIONS) else f"C{col}"
+        else:
+            fill = (r, g, b, a)  # 默认颜色
+            label = f"C{col}"
         
         # 绘制矩形
         draw.rectangle([x0, y0, x1 - 1, y1 - 1], fill=fill, outline=(0, 0, 0, 255))
@@ -96,6 +101,6 @@ output_path = os.path.join(os.path.dirname(__file__), "assets", "block_atlas.png
 os.makedirs(os.path.dirname(output_path), exist_ok=True)
 img.save(output_path, "PNG")
 print(f"六面纹理图集已生成: {output_path}")
-print(f"尺寸: {IMAGE_WIDTH}x{IMAGE_HEIGHT}，瓦片大小: {TILE_SIZE}x{TILE_SIZE}")
-print("每行代表一个方块，六列分别为：上、下、前、后、左、右纹理（颜色有差异）。")
+print(f"尺寸: {IMAGE_WIDTH}x{IMAGE_HEIGHT} (2的次幂)，瓦片大小: {TILE_SIZE}x{TILE_SIZE}")
+print("每行代表一个方块，前六列分别为：上、下、前、后、左、右纹理（颜色有差异）。")
 print("请将生成的图片导入Godot项目，并确保路径为 res://assets/block_atlas.png")

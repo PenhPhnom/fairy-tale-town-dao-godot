@@ -63,10 +63,12 @@ static func _init_materials():
 	if _default_material == null:
 		# 创建自定义着色器材质（Minecraft风格）使用纹理图集
 		var shader = load("res://block_texture_shader.gdshader")
+		print("Chunk: 加载着色器 ", shader)
 		_default_material = ShaderMaterial.new()
 		_default_material.shader = shader
 		# 设置纹理图集（需要存在 block_atlas.png 资源）
 		var texture = load("res://assets/block_atlas.png")
+		print("Chunk: 加载纹理图集 ", texture)
 		if texture:
 			_default_material.set_shader_parameter("block_texture_atlas", texture)
 			_lod_material = ShaderMaterial.new()
@@ -90,7 +92,7 @@ func setup(cx: int, cz: int, noise: NoiseGenerator):
 	world_position = Vector3(cx * SIZE_X, 0, cz * SIZE_Z)
 	position = world_position  # 关键：设置节点位置！
 
-	# 创建主mesh
+	# 创建主mesh（不透明方块）
 	array_mesh = ArrayMesh.new()
 	var mesh_instance = MeshInstance3D.new()
 	mesh_instance.mesh = array_mesh
@@ -438,7 +440,13 @@ func remove_block(x: int, y: int, z: int):
 
 ## 检查方块是否存在
 func has_block(x: int, y: int, z: int) -> bool:
-	# 边界检查：超出范围的坐标视为空气
+	# 边界检查：超出范围视为空气（这样边缘方块会有完整的面）
+	if x < 0 or x >= SIZE_X or y < 0 or y >= SIZE_Y or z < 0 or z >= SIZE_Z:
+		return false
+	return blocks.has(Vector3i(x, y, z))
+
+## 检查本区块内的方块（用于跨区块查询，不递归）
+func has_block_local(x: int, y: int, z: int) -> bool:
 	if x < 0 or x >= SIZE_X or y < 0 or y >= SIZE_Y or z < 0 or z >= SIZE_Z:
 		return false
 	return blocks.has(Vector3i(x, y, z))
@@ -449,6 +457,7 @@ func _build_mesh():
 		return
 
 	needs_rebuild = false
+	# print("Chunk ", chunk_x, ",", chunk_z, " 重建网格")
 
 	array_mesh.clear_surfaces()
 
@@ -463,6 +472,7 @@ func _build_mesh():
 		if _is_block_exposed(pos.x, pos.y, pos.z):
 			exposed_blocks_cache.append(pos)
 	
+	# print("Chunk ", chunk_x, ",", chunk_z, " 暴露方块数量: ", exposed_blocks_cache.size())
 	# 如果没有暴露的方块，隐藏mesh
 	if exposed_blocks_cache.size() == 0:
 		for mi in mesh_instances:
@@ -479,12 +489,17 @@ func _build_mesh():
 	var uvs = PackedVector2Array()
 
 	var face_count = 0
-	
+
 	# 构建mesh
 	for pos in exposed_blocks_cache:
 		var block_id = blocks.get(Vector3i(pos.x, pos.y, pos.z), BlockType.AIR)
+		# 跳过空气方块
+		if block_id == BlockType.AIR:
+			continue
+
+		# print("Chunk ", chunk_x, ",", chunk_z, " 方块 pos=", pos, " id=", block_id, " 上方有方块? ", has_block(pos.x, pos.y + 1, pos.z))
 		var color = BlockType.get_color(block_id)
-		
+
 		# 添加暴露的面
 		if not has_block(pos.x + 1, pos.y, pos.z):
 			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.RIGHT)
@@ -511,15 +526,16 @@ func _build_mesh():
 			_add_face(vertices, normals, colors, indices, uvs, Vector3(pos.x, pos.y, pos.z), Vector3.FORWARD, color, uv_rect, face_count)
 			face_count += 1
 
-	var arrays = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_INDEX] = indices
-
-	array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	# 只添加一个 surface（不透明方块）
+	if vertices.size() > 0:
+		var arrays = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_INDEX] = indices
+		array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 	# 使用预定义的材质
 	_init_materials()
@@ -620,51 +636,61 @@ func _is_block_exposed(x: int, y: int, z: int) -> bool:
 ## 添加一个面到网格
 func _add_face(verts, norms, cols, inds, uvs, pos: Vector3, normal: Vector3, color: Color, uv_rect: Array[Vector2], face_idx: int):
 	var base = face_idx * 4
-	var v0: Vector3
-	var v1: Vector3
-	var v2: Vector3
-	var v3: Vector3
-	
-	if normal == Vector3.RIGHT:
+
+	# 定义四个角（从面外部看：左下->右下->右上->左上）
+	var v0: Vector3  # 左下
+	var v1: Vector3  # 右下
+	var v2: Vector3  # 右上
+	var v3: Vector3  # 左上
+
+	if normal == Vector3.RIGHT:  # +X 面
 		v0 = Vector3(pos.x, pos.y, pos.z)
 		v1 = Vector3(pos.x, pos.y, pos.z + 1)
 		v2 = Vector3(pos.x, pos.y + 1, pos.z + 1)
 		v3 = Vector3(pos.x, pos.y + 1, pos.z)
-	elif normal == Vector3.LEFT:
+	elif normal == Vector3.LEFT:  # -X 面
 		v0 = Vector3(pos.x, pos.y, pos.z + 1)
 		v1 = Vector3(pos.x, pos.y, pos.z)
 		v2 = Vector3(pos.x, pos.y + 1, pos.z)
 		v3 = Vector3(pos.x, pos.y + 1, pos.z + 1)
-	elif normal == Vector3.UP:
+	elif normal == Vector3.UP:  # +Y 顶面
 		v0 = Vector3(pos.x, pos.y, pos.z)
 		v1 = Vector3(pos.x + 1, pos.y, pos.z)
 		v2 = Vector3(pos.x + 1, pos.y, pos.z + 1)
 		v3 = Vector3(pos.x, pos.y, pos.z + 1)
-	elif normal == Vector3.DOWN:
+	elif normal == Vector3.DOWN:  # -Y 底面
 		v0 = Vector3(pos.x, pos.y, pos.z + 1)
 		v1 = Vector3(pos.x + 1, pos.y, pos.z + 1)
 		v2 = Vector3(pos.x + 1, pos.y, pos.z)
 		v3 = Vector3(pos.x, pos.y, pos.z)
-	elif normal == Vector3.BACK:
+	elif normal == Vector3.BACK:  # -Z 面
 		v0 = Vector3(pos.x, pos.y, pos.z)
 		v1 = Vector3(pos.x + 1, pos.y, pos.z)
 		v2 = Vector3(pos.x + 1, pos.y + 1, pos.z)
 		v3 = Vector3(pos.x, pos.y + 1, pos.z)
-	else:
+	else:  # FORWARD +Z 面
 		v0 = Vector3(pos.x + 1, pos.y, pos.z)
 		v1 = Vector3(pos.x, pos.y, pos.z)
 		v2 = Vector3(pos.x, pos.y + 1, pos.z)
 		v3 = Vector3(pos.x + 1, pos.y + 1, pos.z)
-	
+
 	verts.append_array([v0, v1, v2, v3])
 	for i in range(4):
 		norms.append(normal)
 		cols.append(color)
-	# 计算UV坐标（假设uv_rect包含[min_uv, max_uv]）
+
+	# UV坐标
 	var min_uv = uv_rect[0]
 	var max_uv = uv_rect[1]
-	uvs.append_array([Vector2(min_uv.x, min_uv.y), Vector2(max_uv.x, min_uv.y), Vector2(max_uv.x, max_uv.y), Vector2(min_uv.x, max_uv.y)])
-	inds.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	uvs.append_array([
+		Vector2(min_uv.x, max_uv.y),  # v0: 左下
+		Vector2(max_uv.x, max_uv.y),  # v1: 右下
+		Vector2(max_uv.x, min_uv.y),  # v2: 右上
+		Vector2(min_uv.x, min_uv.y)   # v3: 左上
+	])
+
+	# 所有面统一使用逆时针索引（从面的外侧看）
+	inds.append_array([base, base + 2, base + 1, base, base + 3, base + 2])
 
 ## 将局部坐标转换为世界坐标
 func local_to_world(x: int, y: int, z: int) -> Vector3i:

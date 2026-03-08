@@ -1,8 +1,7 @@
 shader_type spatial;
 
-render_mode unshaded, cull_disabled;
-
-uniform sampler2D block_texture_atlas : source_color, filter_nearest, repeat_enable;
+render_mode unshaded, depth_draw_opaque, cull_disabled;
+uniform sampler2D block_texture_atlas;
 
 // 模拟Minecraft风格光照：根据法线方向调整亮度
 void fragment() {
@@ -17,6 +16,8 @@ void fragment() {
 		light = 0.8; // 侧面
 	}
 	vec4 tex_color = texture(block_texture_atlas, UV);
+
 	ALBEDO = tex_color.rgb * light;
-	ALPHA = tex_color.a;
+	// ALPHA = tex_color.a;  // 强制完全不透明，避免因纹理Alpha值导致的显示异常
 }
+

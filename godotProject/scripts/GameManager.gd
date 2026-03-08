@@ -49,6 +49,15 @@ func _ready():
 	game_settings = GameSettingsScript.new()
 	game_settings.load_settings()
 	print("GameManager initialized - chunk size: 16x256x16, render distance: ", game_settings.get_render_distance_name())
+	
+	# 测试：在出生点上方放置一个泥土方块
+	call_deferred("_add_test_block")
+
+## 测试：在出生点上方放置一个泥土方块
+func _add_test_block():
+	var test_pos = Vector3i(0, 100, 0)
+	set_block_at_position(test_pos, BlockType.DIRT)
+	print("测试方块已放置于 ", test_pos)
 
 ## 初始化游戏管理器
 ## @param p_world_root: 世界根节点
@@ -373,6 +382,23 @@ func set_block_at_position(world_pos: Vector3i, block_id: int):
 		result.chunk.needs_rebuild = true
 		result.chunk._build_mesh()
 		result.chunk._build_collision()
+		
+		# 同时更新相邻区块（因为方块可能影响相邻区块的暴露面）
+		var directions = [
+			Vector3i(1, 0, 0),
+			Vector3i(-1, 0, 0),
+			Vector3i(0, 1, 0),
+			Vector3i(0, -1, 0),
+			Vector3i(0, 0, 1),
+			Vector3i(0, 0, -1)
+		]
+		for dir in directions:
+			var neighbor_pos = world_pos + dir
+			var neighbor_result = get_block_at_position(neighbor_pos)
+			if neighbor_result.chunk and neighbor_result.chunk != result.chunk:
+				neighbor_result.chunk.needs_rebuild = true
+				neighbor_result.chunk._build_mesh()
+				neighbor_result.chunk._build_collision()
 
 ## 移除方块
 func remove_block_at_position(world_pos: Vector3i):
