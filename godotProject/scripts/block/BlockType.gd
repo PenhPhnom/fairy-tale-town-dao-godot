@@ -12,6 +12,11 @@ const GRAVEL: int = 5
 const BEDROCK: int = 6
 const WATER: int = 7
 const MARKER: int = 8
+const SNOW: int = 9
+const ICE: int = 10
+const LOG: int = 11
+const CACTUS: int = 12
+const LEAF: int = 13
 
 ## 方块实例缓存（静态）
 static var _registry: BlockRegistry = null

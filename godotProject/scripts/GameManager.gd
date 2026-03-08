@@ -200,7 +200,7 @@ func _async_load_next_chunk():
 	
 	if pending_chunks.has(closest_chunk):
 		pending_chunks.erase(closest_chunk)
-		load_chunk_sync(closest_chunk.x, closest_chunk.y)
+		await load_chunk_async(closest_chunk.x, closest_chunk.y)
 	
 	# 继续加载（每帧加载1个）
 	if pending_chunks.size() > 0:
@@ -243,6 +243,49 @@ func load_chunk_sync(cx: int, cz: int):
 	# 然后生成地形和碰撞体
 	chunk.generate()
 
+	chunks[key] = chunk
+	
+	# 在该区块中放置标记方块（如果存在）
+	for marker_pos in marker_positions:
+		var marker_chunk_x = marker_pos.x / CHUNK_SIZE_X
+		var marker_chunk_z = marker_pos.z / CHUNK_SIZE_Z
+		# 处理负坐标
+		if marker_pos.x < 0:
+			marker_chunk_x = (marker_pos.x + 1) / CHUNK_SIZE_X - 1
+		if marker_pos.z < 0:
+			marker_chunk_z = (marker_pos.z + 1) / CHUNK_SIZE_Z - 1
+		if marker_chunk_x == cx and marker_chunk_z == cz:
+			place_block(marker_pos, BlockType.MARKER)
+	
+	# 在该区块中放置修改过的方块（如果存在）
+	var chunk_key = Chunk.get_chunk_key(cx, cz)
+	if modified_blocks_by_chunk.has(chunk_key):
+		var chunk_modified = modified_blocks_by_chunk[chunk_key]
+		for local_pos in chunk_modified:
+			var block_id = chunk_modified[local_pos]
+			chunk.set_block(local_pos.x, local_pos.y, local_pos.z, block_id)
+		# 批量重建一次
+		chunk.needs_rebuild = true
+		chunk._build_mesh()
+		chunk._build_collision()
+
+## 异步加载区块（协程）
+func load_chunk_async(cx: int, cz: int):
+	var key = Chunk.get_chunk_key(cx, cz)
+	if chunks.has(key):
+		return
+	
+	# 创建区块节点
+	var chunk = Chunk.new()
+	chunk.name = "Chunk_%d_%d" % [cx, cz]
+	chunk.setup(cx, cz, noise_generator)
+	
+	# 先添加到场景树
+	world_root.add_child(chunk)
+	
+	# 异步生成地形和装饰
+	await chunk.generate_async()
+	
 	chunks[key] = chunk
 	
 	# 在该区块中放置标记方块（如果存在）

@@ -18,6 +18,8 @@ enum TerrainType {
 }
 
 var noise: FastNoiseLite
+var temperature_noise: FastNoiseLite
+var humidity_noise: FastNoiseLite
 var noise_type: NoiseType = NoiseType.FBM
 var seed_value: int = 0
 var frequency: float = 0.02
@@ -27,7 +29,7 @@ var fractal_gain: float = 0.5
 
 func _init(
 	p_seed: int = 0,
-	p_frequency: float = 0.02,
+	p_frequency: float = 0.01,
 	p_noise_type: NoiseType = NoiseType.FBM
 ):
 	seed_value = p_seed
@@ -43,16 +45,42 @@ func _setup_noise():
 	noise.fractal_octaves = fractal_octaves
 	noise.fractal_lacunarity = fractal_lacunarity
 	noise.fractal_gain = fractal_gain
+	
+	# 初始化温度噪声
+	temperature_noise = FastNoiseLite.new()
+	temperature_noise.seed = seed_value + 1
+	temperature_noise.noise_type = FastNoiseLite.TYPE_PERLIN
+	temperature_noise.frequency = frequency * 0.5
+	temperature_noise.fractal_octaves = fractal_octaves
+	temperature_noise.fractal_lacunarity = fractal_lacunarity
+	temperature_noise.fractal_gain = fractal_gain
+	
+	# 初始化湿度噪声
+	humidity_noise = FastNoiseLite.new()
+	humidity_noise.seed = seed_value + 2
+	humidity_noise.noise_type = FastNoiseLite.TYPE_PERLIN
+	humidity_noise.frequency = frequency * 0.5
+	humidity_noise.fractal_octaves = fractal_octaves
+	humidity_noise.fractal_lacunarity = fractal_lacunarity
+	humidity_noise.fractal_gain = fractal_gain
 
 ## 设置种子
 func set_seed(new_seed: int):
 	seed_value = new_seed
 	noise.seed = seed_value
+	if temperature_noise:
+		temperature_noise.seed = seed_value + 1
+	if humidity_noise:
+		humidity_noise.seed = seed_value + 2
 
 ## 设置频率
 func set_frequency(freq: float):
 	frequency = freq
 	noise.frequency = frequency
+	if temperature_noise:
+		temperature_noise.frequency = frequency * 0.5
+	if humidity_noise:
+		humidity_noise.frequency = frequency * 0.5
 
 ## 获取2D噪声值 (-1 到 1)
 func get_noise_2d(x: float, z: float) -> float:
@@ -61,6 +89,14 @@ func get_noise_2d(x: float, z: float) -> float:
 ## 获取3D噪声值 (-1 到 1)
 func get_noise_3d(x: float, y: float, z: float) -> float:
 	return noise.get_noise_3d(x, y, z)
+
+## 获取温度值 (-1 到 1)
+func get_temperature(x: float, z: float) -> float:
+	return temperature_noise.get_noise_2d(x, z)
+
+## 获取湿度值 (-1 到 1)
+func get_humidity(x: float, z: float) -> float:
+	return humidity_noise.get_noise_2d(x, z)
 
 ## 获取地形高度
 ## @param x: 世界X坐标
@@ -71,8 +107,8 @@ func get_terrain_height(x: int, z: int, sea_level: int = 20, terrain_height: int
 	# 根据地形类型调整海平面和高度范围
 	match terrain_type:
 		TerrainType.PLAIN:
-			sea_level = 64
-			terrain_height = 32
+			sea_level = 72
+			terrain_height = 24
 		TerrainType.HILL:
 			sea_level = 64
 			terrain_height = 64

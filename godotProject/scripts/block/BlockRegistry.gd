@@ -2,6 +2,13 @@
 class_name BlockRegistry
 extends RefCounted
 
+## 预加载方块脚本
+const SnowBlock = preload("res://scripts/block/SnowBlock.gd")
+const IceBlock = preload("res://scripts/block/IceBlock.gd")
+const LogBlock = preload("res://scripts/block/LogBlock.gd")
+const CactusBlock = preload("res://scripts/block/CactusBlock.gd")
+const LeafBlock = preload("res://scripts/block/LeafBlock.gd")
+
 ## 方块实例缓存
 var _blocks: Dictionary = {}
 
@@ -18,6 +25,11 @@ func _register_all_blocks():
 	_blocks[BlockType.BEDROCK] = BedrockBlock.new()
 	_blocks[BlockType.WATER] = WaterBlock.new()
 	_blocks[BlockType.MARKER] = MarkerBlock.new()
+	_blocks[BlockType.SNOW] = SnowBlock.new()
+	_blocks[BlockType.ICE] = IceBlock.new()
+	_blocks[BlockType.LOG] = LogBlock.new()
+	_blocks[BlockType.CACTUS] = CactusBlock.new()
+	_blocks[BlockType.LEAF] = LeafBlock.new()
 
 ## 获取方块实例
 func get_block(block_id: int) -> Block:

@@ -30,6 +30,7 @@ const LOD_DISTANCES: Array[int] = [2, 4, 6, 8]  # 4个LOD级别
 ## 当前LOD级别
 
 const RegionConfig = preload("res://scripts/world/RegionConfig.gd")
+const Biome = preload("res://scripts/world/Biome.gd")
 var current_lod: int = 0
 
 ## 是否需要重建mesh
@@ -104,7 +105,23 @@ func generate():
 		return
 		
 	_generate_terrain_data()
+	_decorate_biome()
 	needs_rebuild = true  # 确保mesh会被构建
+	_build_mesh()
+
+## 异步生成区块地形（协程）
+func generate_async():
+	if is_generated:
+		return
+	
+	if not noise_generator:
+		return
+	
+	_generate_terrain_data()
+	await get_tree().process_frame
+	_decorate_biome()
+	await get_tree().process_frame
+	needs_rebuild = true
 	_build_mesh()
 
 ## 只生成地形数据（用于多线程）
@@ -215,38 +232,43 @@ func _generate_terrain_data():
 	var world_offset_x = chunk_x * SIZE_X
 	var world_offset_z = chunk_z * SIZE_Z
 	
-	# 获取区域配置并确定地形类型
-	var region_config = RegionConfig.new()
-	var region_index = region_config.get_region_index(chunk_x, chunk_z)
-	var terrain_type = RegionConfig.TerrainType.PLAIN  # 默认平原
-	if region_index >= 0:
-		var region = region_config.regions[region_index]
-		terrain_type = region.terrain_type
-	
-	# 根据地形类型确定海平面
+	# 全局海平面（暂定64）
 	var sea_level: int = 64
-	match terrain_type:
-		RegionConfig.TerrainType.PLAIN:
-			sea_level = 64
-		RegionConfig.TerrainType.HILL:
-			sea_level = 64
-		RegionConfig.TerrainType.MOUNTAIN:
-			sea_level = 32
-		RegionConfig.TerrainType.OCEAN:
-			sea_level = 72
 	
 	for x in range(SIZE_X):
 		for z in range(SIZE_Z):
 			var world_x = world_offset_x + x
 			var world_z = world_offset_z + z
 			
-			var surface_height = noise_generator.get_terrain_height(world_x, world_z, sea_level, 16, terrain_type)
+			# 获取温度/湿度并确定生物群系
+			var temperature = noise_generator.get_temperature(world_x, world_z)
+			var humidity = noise_generator.get_humidity(world_x, world_z)
+			var biome = Biome.get_biome_from_temperature_humidity(temperature, humidity)
+			
+			# 获取基础地形高度（使用默认地形类型PLAIN）
+			var base_height = noise_generator.get_terrain_height(world_x, world_z, sea_level, 16, NoiseGenerator.TerrainType.PLAIN)
+			# 根据生物群系调整高度
+			var surface_height = Biome.adjust_height_by_biome(base_height, biome)
 			surface_height = clampi(surface_height, 1, SIZE_Y - 1)
 			
+			# 获取生物群系的表面和地下方块
+			var surface_block = Biome.get_surface_block(biome)
+			var subsoil_block = Biome.get_subsoil_block(biome)
+			
+			# 生成方块
 			for y in range(surface_height + 1):
-				var block_type = noise_generator.get_block_type(world_x, y, world_z, surface_height)
+				var block_type = BlockType.STONE  # 默认石头
+				if y == 0:
+					block_type = BlockType.BEDROCK  # 基岩层
+				elif y == surface_height:
+					block_type = surface_block  # 表面方块
+				elif y >= surface_height - 3:
+					block_type = subsoil_block  # 地表下3层为地下方块
+				else:
+					# 使用噪声生成器决定是否生成沙子/砂砾（可选）
+					block_type = noise_generator.get_block_type(world_x, y, world_z, surface_height)
+				
 				if block_type != BlockType.AIR:
-					# 直接设置blocks字典，不触发重建
 					blocks[Vector3i(x, y, z)] = block_type
 			
 			# 在海平面以下生成水方块（但不在表面高度以上）
@@ -257,6 +279,92 @@ func _generate_terrain_data():
 						blocks[key] = BlockType.WATER
 	
 	is_generated = true
+
+## 生物群系装饰（植被生成）
+func _decorate_biome():
+	var world_offset_x = chunk_x * SIZE_X
+	var world_offset_z = chunk_z * SIZE_Z
+	
+	# 遍历地表
+	for x in range(SIZE_X):
+		for z in range(SIZE_Z):
+			var world_x = world_offset_x + x
+			var world_z = world_offset_z + z
+			
+			# 获取温度/湿度并确定生物群系
+			var temperature = noise_generator.get_temperature(world_x, world_z)
+			var humidity = noise_generator.get_humidity(world_x, world_z)
+			var biome = Biome.get_biome_from_temperature_humidity(temperature, humidity)
+			var props = Biome.get_biome_properties()
+			if not props.has(biome):
+				continue
+			var prop = props[biome]
+			
+			# 计算地表高度（与_generate_terrain_data相同）
+			var sea_level: int = 64
+			var base_height = noise_generator.get_terrain_height(world_x, world_z, sea_level, 16, NoiseGenerator.TerrainType.PLAIN)
+			var surface_height = Biome.adjust_height_by_biome(base_height, biome)
+			surface_height = clampi(surface_height, 1, SIZE_Y - 1)
+			
+			# 获取地表方块ID
+			var surface_block = get_block(x, surface_height, z)
+			# 跳过空气和水面（不在水面生成植被）
+			if surface_block == BlockType.AIR or surface_block == BlockType.WATER:
+				continue
+			
+			# 树木生成
+			if prop.tree_density > 0 and randf() < prop.tree_density:
+				_generate_tree(x, surface_height + 1, z, prop)
+			
+			# 仙人掌生成
+			if prop.cactus_density > 0 and randf() < prop.cactus_density:
+				_generate_cactus(x, surface_height + 1, z, prop)
+
+## 生成一棵树
+func _generate_tree(base_x: int, base_y: int, base_z: int, prop: Biome.BiomeProperties):
+	# 树干高度（3-5格）
+	var trunk_height = randi_range(3, 5)
+	# 放置原木方块
+	for dy in range(trunk_height):
+		var y = base_y + dy
+		if y >= SIZE_Y:
+			break
+		# 确保位置是空气（或可替换）
+		if get_block(base_x, y, base_z) == BlockType.AIR:
+			set_block(base_x, y, base_z, BlockType.LOG)
+	
+	# 生成树叶
+	var top_y = base_y + trunk_height - 1
+	# 两层树叶（顶部和顶部上方一层）
+	for layer in range(2):
+		var leaf_y = top_y + layer
+		if leaf_y >= SIZE_Y:
+			continue
+		# 3x3的树叶层
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				# 第二层跳过中心（让树干露出）
+				if layer == 1 and dx == 0 and dz == 0:
+					continue
+				var leaf_x = base_x + dx
+				var leaf_z = base_z + dz
+				# 检查是否在区块范围内
+				if leaf_x < 0 or leaf_x >= SIZE_X or leaf_z < 0 or leaf_z >= SIZE_Z:
+					continue
+				# 只在空气位置放置树叶
+				if get_block(leaf_x, leaf_y, leaf_z) == BlockType.AIR:
+					set_block(leaf_x, leaf_y, leaf_z, BlockType.LEAF)
+
+## 生成仙人掌
+func _generate_cactus(base_x: int, base_y: int, base_z: int, prop: Biome.BiomeProperties):
+	# 仙人掌高度（1-3格）
+	var cactus_height = randi_range(1, 3)
+	for dy in range(cactus_height):
+		var y = base_y + dy
+		if y >= SIZE_Y:
+			break
+		if get_block(base_x, y, base_z) == BlockType.AIR:
+			set_block(base_x, y, base_z, BlockType.CACTUS)
 
 ## 设置方块
 func set_block(x: int, y: int, z: int, block_id: int):
