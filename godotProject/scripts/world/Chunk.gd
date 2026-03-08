@@ -52,6 +52,7 @@ var cached_vertices: PackedVector3Array = PackedVector3Array()
 var cached_normals: PackedVector3Array = PackedVector3Array()
 var cached_colors: PackedColorArray = PackedColorArray()
 var cached_indices: PackedInt32Array = PackedInt32Array()
+var cached_uvs: PackedVector2Array = PackedVector2Array()
 
 ## 预定义的材质（避免每次重建时创建新材质）
 static var _default_material: Material = null
@@ -60,13 +61,24 @@ static var _lod_material: Material = null
 ## 初始化材质
 static func _init_materials():
 	if _default_material == null:
-		# 创建自定义着色器材质（Minecraft风格）
-		var shader = load("res://block_shader.gdshader")
+		# 创建自定义着色器材质（Minecraft风格）使用纹理图集
+		var shader = load("res://block_texture_shader.gdshader")
 		_default_material = ShaderMaterial.new()
 		_default_material.shader = shader
-		
-		_lod_material = ShaderMaterial.new()
-		_lod_material.shader = shader
+		# 设置纹理图集（需要存在 block_atlas.png 资源）
+		var texture = load("res://assets/block_atlas.png")
+		if texture:
+			_default_material.set_shader_parameter("block_texture_atlas", texture)
+			_lod_material = ShaderMaterial.new()
+			_lod_material.shader = shader
+			_lod_material.set_shader_parameter("block_texture_atlas", texture)
+		else:
+			_lod_material = ShaderMaterial.new()
+			_lod_material.shader = shader
+			# 如果没有纹理，使用默认白色（避免错误）
+			var white_texture = ImageTexture.create_from_image(Image.create(1, 1, false, Image.FORMAT_RGBA8))
+			_default_material.set_shader_parameter("block_texture_atlas", white_texture)
+			_lod_material.set_shader_parameter("block_texture_atlas", white_texture)
 
 ## 初始化区块
 func setup(cx: int, cz: int, noise: NoiseGenerator):
@@ -154,6 +166,7 @@ func _build_mesh_data():
 	cached_normals.clear()
 	cached_colors.clear()
 	cached_indices.clear()
+	cached_uvs.clear()
 	
 	var face_count = 0
 	for pos in exposed_blocks_cache:
@@ -161,22 +174,28 @@ func _build_mesh_data():
 		var color = BlockType.get_color(block_id)
 		
 		if not has_block(pos.x + 1, pos.y, pos.z):
-			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x + 1, pos.y, pos.z), Vector3.RIGHT, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.RIGHT)
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, cached_uvs, Vector3(pos.x + 1, pos.y, pos.z), Vector3.RIGHT, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x - 1, pos.y, pos.z):
-			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y, pos.z), Vector3.LEFT, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.LEFT)
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, cached_uvs, Vector3(pos.x, pos.y, pos.z), Vector3.LEFT, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x, pos.y + 1, pos.z):
-			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y + 1, pos.z), Vector3.UP, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.UP)
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, cached_uvs, Vector3(pos.x, pos.y + 1, pos.z), Vector3.UP, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x, pos.y - 1, pos.z):
-			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y, pos.z), Vector3.DOWN, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.DOWN)
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, cached_uvs, Vector3(pos.x, pos.y, pos.z), Vector3.DOWN, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x, pos.y, pos.z + 1):
-			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y, pos.z + 1), Vector3.BACK, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.BACK)
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, cached_uvs, Vector3(pos.x, pos.y, pos.z + 1), Vector3.BACK, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x, pos.y, pos.z - 1):
-			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, Vector3(pos.x, pos.y, pos.z), Vector3.FORWARD, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.FORWARD)
+			_add_face(cached_vertices, cached_normals, cached_colors, cached_indices, cached_uvs, Vector3(pos.x, pos.y, pos.z), Vector3.FORWARD, color, uv_rect, face_count)
 			face_count += 1
 	
 	mesh_data_ready = true
@@ -211,6 +230,7 @@ func _apply_mesh_data():
 	arrays[Mesh.ARRAY_VERTEX] = cached_vertices
 	arrays[Mesh.ARRAY_NORMAL] = cached_normals
 	arrays[Mesh.ARRAY_COLOR] = cached_colors
+	arrays[Mesh.ARRAY_TEX_UV] = cached_uvs
 	arrays[Mesh.ARRAY_INDEX] = cached_indices
 	
 	array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -225,6 +245,7 @@ func _apply_mesh_data():
 	cached_vertices.clear()
 	cached_normals.clear()
 	cached_colors.clear()
+	cached_uvs.clear()
 	cached_indices.clear()
 
 ## 内部地形数据生成
@@ -455,6 +476,7 @@ func _build_mesh():
 	var normals = PackedVector3Array()
 	var colors = PackedColorArray()
 	var indices = PackedInt32Array()
+	var uvs = PackedVector2Array()
 
 	var face_count = 0
 	
@@ -465,22 +487,28 @@ func _build_mesh():
 		
 		# 添加暴露的面
 		if not has_block(pos.x + 1, pos.y, pos.z):
-			_add_face(vertices, normals, colors, indices, Vector3(pos.x + 1, pos.y, pos.z), Vector3.RIGHT, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.RIGHT)
+			_add_face(vertices, normals, colors, indices, uvs, Vector3(pos.x + 1, pos.y, pos.z), Vector3.RIGHT, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x - 1, pos.y, pos.z):
-			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y, pos.z), Vector3.LEFT, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.LEFT)
+			_add_face(vertices, normals, colors, indices, uvs, Vector3(pos.x, pos.y, pos.z), Vector3.LEFT, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x, pos.y + 1, pos.z):
-			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y + 1, pos.z), Vector3.UP, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.UP)
+			_add_face(vertices, normals, colors, indices, uvs, Vector3(pos.x, pos.y + 1, pos.z), Vector3.UP, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x, pos.y - 1, pos.z):
-			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y, pos.z), Vector3.DOWN, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.DOWN)
+			_add_face(vertices, normals, colors, indices, uvs, Vector3(pos.x, pos.y, pos.z), Vector3.DOWN, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x, pos.y, pos.z + 1):
-			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y, pos.z + 1), Vector3.BACK, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.BACK)
+			_add_face(vertices, normals, colors, indices, uvs, Vector3(pos.x, pos.y, pos.z + 1), Vector3.BACK, color, uv_rect, face_count)
 			face_count += 1
 		if not has_block(pos.x, pos.y, pos.z - 1):
-			_add_face(vertices, normals, colors, indices, Vector3(pos.x, pos.y, pos.z), Vector3.FORWARD, color, face_count)
+			var uv_rect = BlockType.get_uv_rect(block_id, Vector3.FORWARD)
+			_add_face(vertices, normals, colors, indices, uvs, Vector3(pos.x, pos.y, pos.z), Vector3.FORWARD, color, uv_rect, face_count)
 			face_count += 1
 
 	var arrays = []
@@ -488,6 +516,7 @@ func _build_mesh():
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
 
 	array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -589,7 +618,7 @@ func _is_block_exposed(x: int, y: int, z: int) -> bool:
 	return false
 
 ## 添加一个面到网格
-func _add_face(verts, norms, cols, inds, pos: Vector3, normal: Vector3, color: Color, face_idx: int):
+func _add_face(verts, norms, cols, inds, uvs, pos: Vector3, normal: Vector3, color: Color, uv_rect: Array[Vector2], face_idx: int):
 	var base = face_idx * 4
 	var v0: Vector3
 	var v1: Vector3
@@ -631,6 +660,10 @@ func _add_face(verts, norms, cols, inds, pos: Vector3, normal: Vector3, color: C
 	for i in range(4):
 		norms.append(normal)
 		cols.append(color)
+	# 计算UV坐标（假设uv_rect包含[min_uv, max_uv]）
+	var min_uv = uv_rect[0]
+	var max_uv = uv_rect[1]
+	uvs.append_array([Vector2(min_uv.x, min_uv.y), Vector2(max_uv.x, min_uv.y), Vector2(max_uv.x, max_uv.y), Vector2(min_uv.x, max_uv.y)])
 	inds.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
 
 ## 将局部坐标转换为世界坐标
