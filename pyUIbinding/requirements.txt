@@ -1,0 +1,9 @@
+# PSD to Godot UI 代码生成器所需依赖
+# 使用以下命令安装：
+# pip install -r requirements.txt
+
+psd-tools>=1.14.0
+Pillow>=9.0.0
+numpy>=1.21.0
+attrs>=21.4.0
+typing-extensions>=4.0.0
